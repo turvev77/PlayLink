@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.4.0")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.5.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -18,8 +18,8 @@ public sealed partial class Link : BaseUnityPlugin {
         public Build build;public float nextBuild;
         public int drops,txBytes,rxBytes,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public bool ready,edit=true,spawn=true,delete;
-        public Vector2 pointer,offset,origin; public uint cursorSeq; public float blendTime;
-        public Rigidbody2D held;
+        public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
+        public Rigidbody2D held;public TargetJoint2D spring;public float turn,clockAt;public int inspected;public byte part;
     }
     readonly List<Peer> peers=new List<Peer>();
     static Link self;
@@ -27,7 +27,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.4";
+    string status="Steam  •  PlayLink 0.5";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -43,6 +43,9 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(ToolControllerBehaviour),"FixedUpdate","LocalOnly",Type.EmptyTypes);
             SteamFriends.OnGameLobbyJoinRequested+=JoinRequested;
             SteamFriends.OnGameRichPresenceJoinRequested+=RichJoin;
+            Patch(typeof(Global),"TogglePaused","PauseInput",Type.EmptyTypes);
+            Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
+            PatchEffects();
             installed=true;
             Logger.LogInfo("PlayLink ready. F8 / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
@@ -82,7 +85,7 @@ public sealed partial class Link : BaseUnityPlugin {
             SteamPipe.Close(p.id);
         }
         Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready+" relay="+SteamNetworkingUtils.Status);
-        peers.Remove(p);
+        Release(p);peers.Remove(p);
         if(!host){LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
             ClearWorld();
@@ -113,8 +116,8 @@ public sealed partial class Link : BaseUnityPlugin {
     }
     void Update(){
         try{
-            if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open)Refresh();}
-            RoomUpdate();Block(open);
+            if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){menuItem=null;Refresh();}}
+            RoomUpdate();Block(open || menuItem!=null);
             if(!Active)return;
             if(Guest && loading!=null){FinishMap();return;}
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
@@ -140,7 +143,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(Now-p.window>=1){p.window=Now;p.packets=p.actions=0;}
                 ++p.packets;
                 // Preserve session control and reliable spawns when a paused client catches up.
-                if(Shed(p,data[3]))continue;
+                if(data.Length<12 || Shed(p,data[3]))continue;
                 try{using(var r=new BinaryReader(new MemoryStream(data)))Receive(p,r);}
                 catch(IOException){Remove(p,"Повреждённый пакет");}
                 catch(InvalidDataException){Remove(p,"Неверные данные");}
@@ -157,7 +160,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.4 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.5 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -165,7 +168,7 @@ public sealed partial class Link : BaseUnityPlugin {
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+0.032f; ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
-                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);},true);
+                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);},true);
             }
             if(host && peers.Any(q=>q.ready)){
                 if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:.039f);Frames();}
@@ -197,7 +200,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapLoaderBehaviour.CurrentMap.UniqueIdentity);});
                 return;
             }
-            p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;p.held=null;
+            p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
         }
@@ -223,7 +226,8 @@ public sealed partial class Link : BaseUnityPlugin {
                 p.origin=p.cursorSeq==0 || Now-p.lastPointer>0.5f?next:CursorAt(p);
                 p.blendTime=Mathf.Clamp(Now-p.lastPointer,0.018f,0.062f);
                 p.cursorSeq=seq;p.pointer=next;p.lastPointer=Now;
-                if(!r.ReadBoolean() && host && p.held && Now-p.nextRelease>0)p.held=null;
+                bool down=r.ReadBoolean();p.turn=Wire.Number(r,540);
+                if(!down && host && p.held && Now-p.nextRelease>0)Release(p);
                 return;
             case Op.Chat:
                 if(Now<p.nextChat)return;
@@ -233,6 +237,14 @@ public sealed partial class Link : BaseUnityPlugin {
                 Log(msg);return;
         }
         if(host){
+            if(op==Op.Clock){
+                if(p.edit && Now>=p.clockAt){
+                    p.clockAt=Now+.08f;
+                    if(r.ReadBoolean())scene.ToggleSlowmotion();else scene.TogglePaused();
+                    BroadcastClock();
+                }
+                return;
+            }
             if(op==Op.Blueprint){ReadBuild(p,r);return;}
             if(++p.actions>32){p.drops++;return;}
             if(op==Op.Spawn){
@@ -240,22 +252,11 @@ public sealed partial class Link : BaseUnityPlugin {
                 string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов 1024":!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
                 if(Now>=p.nextSpawn)p.nextSpawn=Now+0.16f;
                 Trace("spawn "+Wire.Clean(asset)+" result="+(reply??"ok"));if(reply!=null)Send(p,Op.Feedback,w=>w.Write(Wire.Clean(reply,140)));
-            }else if(op==Op.Action && p.edit)Apply(p,r);
+            }else if(op==Op.Action)Apply(p,r);
             else if(op==Op.Sync && Now>=p.nextSync)Sync(p);
         }else Replica(op,r);
     }
 }
 }
-
-
-
-
-
-
-
-
-
-
-
 
 

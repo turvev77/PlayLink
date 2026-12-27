@@ -15,7 +15,7 @@ public sealed partial class Link {
         public float angle;
         public uint stamp,detail,wounds;
         public float received;
-        public Vector2 speed;
+        public float networkTemp;
         public DamagableMachineryBehaviour machine;
         public DestroyableBehaviour destruct;
         public bool hadWounds,previousAlive;
@@ -32,7 +32,7 @@ public sealed partial class Link {
     readonly HashSet<GameObject> tracked=new HashSet<GameObject>();
     int serial,count;
     uint frame;
-    bool drag; Rigidbody2D confirmed;Vector2 grabOffset;
+    bool drag;
     static void WritePos(BinaryWriter w,Vector2 v){w.Write(v.x);w.Write(v.y);}
     static Vector2 ReadPos(BinaryReader r){return new Vector2(Wire.Number(r),Wire.Number(r));}
     static float Safe(float v,float limit){return float.IsNaN(v)?0:Mathf.Clamp(v,-limit,limit);}
@@ -82,7 +82,7 @@ public sealed partial class Link {
     }
     void ClearWorld(){
         foreach(var item in world.Values.ToArray())Forget(item);
-        tracked.Clear();drag=false;ClearCables();
+        ClearBursts();pendingFrames.Clear();lastApplied=0;menuItem=null;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
@@ -103,14 +103,14 @@ public sealed partial class Link {
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
     }
     void Sync(Peer p){
-        p.nextSync=Now+3;Send(p,Op.Reset);
+        clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
         foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts)b.resend=0;if(item.fx!=null)item.fx.repeat=0;}
     }
-    // A frame is a set of independent datagrams. Each body rejects older updates.
+    readonly List<byte[]> chunks=new List<byte[]>();
+    // Apply all chunks of a simulation tick before drawing the next pose.
     void Frames(){
-        ++frame;
-        if(frame%5==1)
-        All(Op.Time,w=>{w.Write(scene.Paused);w.Write(scene.SlowMotion);},true);
+        ++frame;bool draggingWorld=peers.Any(x=>x.held);
+        SendClockIfChanged();chunks.Clear();
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
             foreach(var item in world.Values){
@@ -119,7 +119,7 @@ public sealed partial class Link {
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
-                    if(b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
+                    if(!draggingWorld && b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
                         hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire)))continue;
                     b.resend=Now+.45f+((item.id+i)%15)*.023f;b.previousAlive=alive;
                     if(alive){b.pos=rb.position;b.angle=rb.rotation;b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;}
@@ -135,29 +135,20 @@ public sealed partial class Link {
                 }
             }
             if(stream.Length>0)Flush(stream);
+            for(int j=0;j<chunks.Count;j++)All(Op.Frame,outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);},true);
         }
     }
-    void Flush(MemoryStream stream){
-        All(Op.Frame,w=>{w.Write(frame);w.Write(stream.GetBuffer(),0,(int)stream.Length);},true);
-    }
+    void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
     void Replica(Op op,BinaryReader r){
         Item item;
+        if(op==Op.Burst){RenderBurst(r);return;}
+        if(op==Op.Context){ReadContext(r);return;}
         if(op==Op.Effect){ReceiveEffects(r);return;}
-        if(op==Op.Grip){
-            int key=r.ReadInt32(),i=r.ReadByte();var offset=ReadPos(r);
-            if(drag && world.TryGetValue(key,out item) && i<item.parts.Length){confirmed=item.parts[i].rb;grabOffset=offset;}
-            return;
-        }
         if(op==Op.Cable){ReceiveCables(r);return;}
         if(op==Op.Detail){ReceiveDetails(r);return;}
         if(op==Op.Wounds){ReceiveWounds(r);return;}
         if(op==Op.Reset){ClearWorld();return;}
-        if(op==Op.Time){
-            bool pause=r.ReadBoolean(),slow=r.ReadBoolean();
-            if(scene.Paused!=pause)scene.TogglePaused();
-            if(scene.SlowMotion!=slow)scene.ToggleSlowmotion();
-            return;
-        }
+        if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){
             int id=r.ReadInt32();string name=Wire.Str(r,160);Vector2 pos=ReadPos(r);bool flip=r.ReadBoolean();
@@ -169,7 +160,10 @@ public sealed partial class Link {
             return;
         }
         if(op!=Op.Frame)return;
-        uint n=r.ReadUInt32();
+        CollectFrame(r);
+    }
+    void Pose(uint n,BinaryReader r){
+        Item item;
         while(r.BaseStream.Position<r.BaseStream.Length){
             int id=r.ReadInt32();int index=r.ReadByte();bool alive=r.ReadBoolean();
             Vector2 pos=Vector2.zero;float rot=0,temp=0,charge=0,hp=0;bool fire=false;
@@ -183,9 +177,7 @@ public sealed partial class Link {
             bool first=b.stamp==0;b.stamp=n;
             if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
             if(!alive)continue;
-            float dt=Now-b.received;
-            b.speed=!first && dt>.012f && dt<.2f?Vector2.ClampMagnitude((pos-b.pos)/dt,18):Vector2.zero;
-            b.received=Now;b.pos=pos;b.angle=rot;
+            b.networkTemp=temp;b.received=Now;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(b.limb)b.limb.Health=hp;
             if(b.phys){
@@ -199,31 +191,27 @@ public sealed partial class Link {
             float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
                 var t=b.rb.transform;Vector2 from=t.position;
-                float age=Now-b.received;
-                var predicted=b.pos;
-                if(scene && !scene.Paused && age<.1f)
-                    predicted+=b.speed*Mathf.Min(.04f,age)*Mathf.Clamp01((.1f-age)/.05f);
-                if(drag && b.rb==confirmed && scene && age<.16f)
-                    predicted+=Vector2.ClampMagnitude(((Vector2)scene.MousePosition+grabOffset-predicted)*.6f,.38f);
-                var pos=(from-b.pos).sqrMagnitude>9?b.pos:Vector2.Lerp(from,predicted,f);
+                if(b.phys)b.phys.Temperature=b.networkTemp;
+                var pos=Vector2.Lerp(from,b.pos,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }
             DrawCables();
-        }else if(host && scene)foreach(var p in peers)if(p.held){
-            if(!p.edit || Now-p.lastPointer>0.6f){p.held=null;continue;}
-            if(scene.Paused || p.held.bodyType!=RigidbodyType2D.Dynamic)p.held.position=p.pointer+p.offset;
-        }
-    }
-    void FixedUpdate(){
-        if(host)foreach(var p in peers)if(p.held && p.edit && p.held.bodyType==RigidbodyType2D.Dynamic){
-            p.held.velocity=Vector2.ClampMagnitude((p.pointer+p.offset-p.held.position)*15,45);
-            p.held.angularVelocity*=0.85f;
-        }
+        }else if(host && scene)MoveGrabs();
     }
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
-        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;confirmed=null;ActionPacket(p,Act.Drop,pos);}
+        turnInput=0;
+        if(menuItem!=null){
+            if(!menuItem.root || Input.GetKeyDown(KeyCode.Escape) || (Input.GetMouseButtonDown(0) && !menuRect.Contains(MouseGui())))menuItem=null;
+            return;
+        }
+        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
+        if(!drag && Input.GetMouseButtonDown(1)){menuOrigin=MouseGui();ActionPacket(p,Act.Inspect,pos);return;}
+        if(drag){
+            float direction=(InputSystem.Held("left") || Input.GetKey(KeyCode.LeftArrow)?1:0)-(InputSystem.Held("right") || Input.GetKey(KeyCode.RightArrow)?1:0);
+            turnInput=direction*(InputSystem.Held("fast")?450:135);
+        }
         if(Input.GetMouseButtonDown(0)){drag=true;ActionPacket(p,Act.Grab,pos);}
         if(Input.GetKeyDown(KeyCode.F))ActionPacket(p,Act.Use,pos);
         if(Input.GetKeyDown(KeyCode.X))ActionPacket(p,Act.Freeze,pos);
@@ -234,18 +222,33 @@ public sealed partial class Link {
     void ActionPacket(Peer p,Act a,Vector2 pos){Send(p,Op.Action,w=>{w.Write((byte)a);WritePos(w,pos);});}
     void Apply(Peer p,BinaryReader r){
         Act a=(Act)r.ReadByte();var pos=ReadPos(r);
-        if(a==Act.Drop){p.held=null;return;}
+        if(a==Act.Drop){Release(p);return;}
+        int requested=r.BaseStream.Position<r.BaseStream.Length?r.ReadInt32():0;
+        float value=requested!=0?Wire.Number(r,1000000):0;
+        if(!p.edit && a!=Act.Inspect)return;
         Part picked=null;Item target=null;float best=0.25f*0.25f;
         foreach(var item in world.Values)foreach(var part in item.parts){
             if(!part.rb || !part.phys || !part.phys.Selectable || !part.rb.gameObject.activeInHierarchy)continue;
             float d=(part.rb.ClosestPoint(pos)-pos).sqrMagnitude;
             if(d<best){best=d;picked=part;target=item;}
         }
-        if(picked==null || peers.Any(q=>q!=p && q.held==picked.rb))return;
+        if(requested!=0){
+            if(requested!=p.inspected || !world.TryGetValue(requested,out target) || p.part>=target.parts.Length)return;
+            picked=target.parts[p.part];
+        }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){p.held.rotation+=a==Act.RotateL?15:-15;return;}
+        if(picked==null || !picked.rb || !picked.phys || peers.Any(q=>q!=p && q.held==picked.rb))return;
         var body=picked.rb;
         switch(a){
-            case Act.Grab:p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.offset=body.position-pos;p.nextRelease=Now+0.15f;
-                Send(p,Op.Grip,w=>{w.Write(target.id);w.Write((byte)Array.IndexOf(target.parts,picked));WritePos(w,p.offset);});break;
+            case Act.Grab:Release(p);p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
+                BeginGrab(p,pos);
+                break;
+            case Act.Inspect:p.inspected=target.id;p.part=(byte)Array.IndexOf(target.parts,picked);
+                Send(p,Op.Context,w=>{w.Write(target.id);w.Write(p.part);w.Write(p.edit);w.Write(p.delete);});break;
+            case Act.Ignite:picked.phys.Ignite(false);break;
+            case Act.Extinguish:picked.phys.Extinguish();break;
+            case Act.Weight:if(picked.phys.IsWeightless)picked.phys.MakeWeightful();else picked.phys.MakeWeightless();break;
+            case Act.Heat:picked.phys.Temperature=Mathf.Clamp(value,-273.15f,1000000);picked.resend=0;break;
+            case Act.Repair:if(picked.machine && picked.machine.CanRepair)picked.machine.Repair();break;
             case Act.Use:picked.phys.ForceSendUse();break;
             case Act.Delete:if(p.delete){CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
             case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
@@ -255,13 +258,6 @@ public sealed partial class Link {
     }
 }
 }
-
-
-
-
-
-
-
 
 
 

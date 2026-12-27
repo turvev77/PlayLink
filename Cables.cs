@@ -18,7 +18,7 @@ public sealed partial class Link {
     uint cableSeq;
     void ClearCables(){
         foreach(var c in cables.Values)if(c.line)Destroy(c.line.gameObject);
-        cables.Clear();if(cableMaterial)Destroy(cableMaterial);confirmed=null;
+        cables.Clear();if(cableMaterial)Destroy(cableMaterial);
     }
     void Anchor(BinaryWriter w,Rigidbody2D body,Vector2 point){
         if(body)foreach(var item in world.Values){
@@ -98,5 +98,3 @@ public sealed partial class Link {
     }
 }
 }
-
-

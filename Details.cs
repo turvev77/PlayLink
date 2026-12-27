@@ -31,6 +31,7 @@ public sealed partial class Link {
                     w.Write(Safe(b.rb.mass,1000000));w.Write(Safe(b.rb.drag,1000000));w.Write(Safe(b.rb.angularDrag,1000000));
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
                     w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)));
+                    w.Write(Safe(p?p.Temperature:0,1000000));
                     w.Write(Safe(machine?machine.Health:0,1000000));
                     w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:0)));
                     if(l){
@@ -57,12 +58,13 @@ public sealed partial class Link {
             int id=r.ReadInt32(),i=r.ReadByte();var root=ReadPos(r);var scale=ReadPos(r);
             float gravity=Wire.Number(r,1000),burn=r.ReadByte()/255f;
             float mass=Wire.Number(r,1000000),dragValue=Wire.Number(r,1000000),angular=Wire.Number(r,1000000),wet=Wire.Number(r),buoy=Wire.Number(r);
-            int attr=r.ReadByte();float mhp=Wire.Number(r,1000000);
+            int attr=r.ReadByte();float celsius=Wire.Number(r,1000000),mhp=Wire.Number(r,1000000);
             int flags=r.ReadByte();Item item;Part b=null;
             if(world.TryGetValue(id,out item) && item.root && i<item.parts.Length && item.parts[i].rb && Wire.Newer(item.parts[i].detail,seq)){
                 b=item.parts[i];b.detail=seq;Resize(item.root.transform,root);Resize(b.rb.transform,scale);
                 b.rb.gravityScale=gravity;
                 if(b.phys){
+                    b.networkTemp=b.phys.Temperature=celsius;
                     b.phys.BurnProgress=burn;b.phys.Wetness=wet;b.phys.BuoyancyModifier=buoy;
                     b.phys.IsWeightless=(attr&1)!=0;b.phys.SimulateTemperature=(attr&2)!=0;
                     b.phys.ConductOverride=(attr&4)!=0;b.phys.Selectable=(attr&8)!=0;b.phys.AmbientTemperatureTransfer=(attr&32)!=0;
@@ -121,6 +123,8 @@ public sealed partial class Link {
     }
 }
 }
+
+
 
 
 

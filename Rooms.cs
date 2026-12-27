@@ -63,7 +63,7 @@ public sealed partial class Link {
             }
             room=done.Result;var l=room.Value;
             if(creating){
-                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("playlink","4") ||
+                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("playlink","5") ||
                     !l.SetData("map",MapLoaderBehaviour.CurrentMap.UniqueIdentity) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();status="Ошибка настройки комнаты";return;
                 }
@@ -71,8 +71,8 @@ public sealed partial class Link {
                 SteamFriends.SetRichPresence("connect","+connect_lobby "+l.Id.Value);scene=Global.main;tab=0;Refresh();
                 status="Комната для друзей открыта";Trace("friends lobby ready");
             }else{
-                if(l.GetData("playlink")!="4" || !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    status="Нужен друг с PlayLink 0.4";LeaveRoom();return;
+                if(l.GetData("playlink")!="5" || !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
+                    status="Нужен друг с PlayLink 0.5";LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
@@ -102,6 +102,8 @@ public sealed partial class Link {
     }
 }
 }
+
+
 
 
 
