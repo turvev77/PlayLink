@@ -1,0 +1,231 @@
+﻿using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace PlayLink {
+public sealed partial class Link {
+    class Part {
+        public Rigidbody2D rb;
+        public PhysicalBehaviour phys;
+        public LimbBehaviour limb;
+        public Vector2 pos;
+        public float angle;
+        public uint stamp;
+    }
+    class Item {
+        public int id;
+        public GameObject root;
+        public string asset;
+        public Part[] parts;
+    }
+    readonly Dictionary<int,Item> world=new Dictionary<int,Item>();
+    readonly HashSet<GameObject> tracked=new HashSet<GameObject>();
+    int serial,count;
+    uint frame;
+    bool drag;
+    static void WritePos(BinaryWriter w,Vector2 v){w.Write(v.x);w.Write(v.y);}
+    static Vector2 ReadPos(BinaryReader r){return new Vector2(Wire.Number(r),Wire.Number(r));}
+    static float Safe(float v,float limit){return float.IsNaN(v)?0:Mathf.Clamp(v,-limit,limit);}
+    static bool Valid(Vector2 pos){return Mathf.Abs(pos.x)<10000 && Mathf.Abs(pos.y)<10000;}
+    GameObject Make(SpawnableAsset a,Vector2 pos,bool flip){
+        // 1.28.81 PerformInstantiation reads SelectedItem.Prefab even for remote requests.
+        var obj=UnityEngine.Object.Instantiate(a.Prefab,(Vector3)pos,Quaternion.identity);
+        Trace("instantiate "+a.name+" prefab="+a.Prefab.name+" bodies="+obj.GetComponentsInChildren<Rigidbody2D>(true).Length);
+        if(!obj)return null;
+        if(flip){var s=obj.transform.localScale;s.x*=-1;obj.transform.localScale=s;}
+        obj.AddComponent<DeregisterBehaviour>();
+        obj.AddComponent<TexturePackApplier>();
+        obj.AddComponent<AudioSourceTimeScaleBehaviour>();
+        obj.AddComponent<SerialiseInstructions>().OriginalSpawnableAsset=a;
+        obj.name=a.name;
+        // Replicas belong to this session only. Never put them into the local spawn history.
+        if(host)CatalogBehaviour.SpawnedGameObjects.Add(obj);
+        return obj;
+    }
+    SpawnableAsset Allowed(string name){
+        var a=CatalogBehaviour.Main.GetSpawnable(name);
+        return a && a.VisibleInCatalog && !a.IsLocked && a.Prefab && a.name==name &&
+            CatalogBehaviour.Main.Catalog.Items.Contains(a)?a:null;
+    }
+    bool Spawn(string name,Vector2 pos,bool flip){
+        var a=Allowed(name);
+        if(!a || world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)return false;
+        var obj=Make(a,pos,flip);
+        if(obj && !Track(obj,name,++serial)){CatalogBehaviour.SpawnedGameObjects.Remove(obj);Destroy(obj);return false;}return obj!=null;
+    }
+    bool Track(GameObject obj,string name,int id){
+        var bodies=obj.GetComponentsInChildren<Rigidbody2D>(true);
+        if(bodies.Length==0 || bodies.Length>64 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
+        var item=new Item{id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
+            phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
+        world.Add(id,item);tracked.Add(obj);count+=bodies.Length;
+        if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
+        else foreach(var b in bodies)b.simulated=false;
+        return true;
+    }
+    void Forget(Item item){
+        tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
+        if(!host){
+            foreach(var part in item.parts)if(part.rb && (!item.root || !part.rb.transform.IsChildOf(item.root.transform)))Destroy(part.rb.gameObject);
+            if(item.root)Destroy(item.root);
+        }
+    }
+    void ClearWorld(){
+        foreach(var item in world.Values.ToArray())Forget(item);
+        tracked.Clear();drag=false;
+    }
+    void Scan(){
+        foreach(var item in world.Values.ToArray())if(!item.root){
+            All(Op.Remove,w=>w.Write(item.id));Forget(item);
+        }
+        foreach(var o in CatalogBehaviour.SpawnedGameObjects){
+            if(world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)break;
+            if(!o || tracked.Contains(o))continue;
+            var si=o.GetComponents<SerialiseInstructions>().LastOrDefault(x=>x.OriginalSpawnableAsset);
+            if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name))
+                Track(o,si.OriginalSpawnableAsset.name,++serial);
+        }
+    }
+    void Describe(Peer p,Item item){
+        var t=item.root.transform;
+        var pos=(Vector2)t.position;
+        if(!Valid(pos))return;
+        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
+    }
+    void Sync(Peer p){
+        p.nextSync=Now+3;Send(p,Op.Reset);
+        foreach(var item in world.Values)Describe(p,item);
+    }
+    // A frame is a set of independent datagrams. Each body rejects older updates.
+    void Frames(){
+        ++frame;
+        if(frame%5==1)
+        All(Op.Time,w=>{w.Write(scene.Paused);w.Write(scene.SlowMotion);},true);
+        using(var stream=new MemoryStream())
+        using(var w=new BinaryWriter(stream)){
+            foreach(var item in world.Values){
+                if(!item.root)continue;
+                for(int i=0;i<item.parts.Length;i++){
+                    var b=item.parts[i];var rb=b.rb;
+                    bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
+                    w.Write(item.id);w.Write((byte)i);w.Write(alive);
+                    if(alive){
+                        WritePos(w,rb.position);w.Write(Safe(rb.rotation%360,360));
+                        w.Write(Safe(b.phys?b.phys.Temperature:0,1000000));
+                        w.Write(Safe(b.phys?b.phys.Charge:0,1000000));
+                        w.Write(Safe(b.limb?b.limb.Health:0,1000000));
+                        w.Write(b.phys && b.phys.OnFire);
+                    }
+                    if(stream.Length>=1000){Flush(stream);stream.SetLength(0);}
+                }
+            }
+            if(stream.Length>0)Flush(stream);
+        }
+    }
+    void Flush(MemoryStream stream){
+        All(Op.Frame,w=>{w.Write(frame);w.Write(stream.GetBuffer(),0,(int)stream.Length);},true);
+    }
+    void Replica(Op op,BinaryReader r){
+        Item item;
+        if(op==Op.Reset){ClearWorld();return;}
+        if(op==Op.Time){
+            bool pause=r.ReadBoolean(),slow=r.ReadBoolean();
+            if(scene.Paused!=pause)scene.TogglePaused();
+            if(scene.SlowMotion!=slow)scene.ToggleSlowmotion();
+            return;
+        }
+        if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
+        if(op==Op.Create){
+            int id=r.ReadInt32();string name=Wire.Str(r,160);Vector2 pos=ReadPos(r);bool flip=r.ReadBoolean();
+            if(world.ContainsKey(id)||world.Count>=Wire.MaxObjects)return;
+            var a=Allowed(name);
+            if(!a){status="Недоступно · "+name;Trace(status);Log(status);return;}
+            var obj=Make(a,pos,flip);
+            if(obj && !Track(obj,name,id))Destroy(obj);
+            return;
+        }
+        if(op!=Op.Frame)return;
+        uint n=r.ReadUInt32();
+        while(r.BaseStream.Position<r.BaseStream.Length){
+            int id=r.ReadInt32();int index=r.ReadByte();bool alive=r.ReadBoolean();
+            Vector2 pos=Vector2.zero;float rot=0,temp=0,charge=0,hp=0;bool fire=false;
+            if(alive){
+                pos=ReadPos(r);rot=Wire.Number(r,360);temp=Wire.Number(r,1000000);
+                charge=Wire.Number(r,1000000);hp=Wire.Number(r,1000000);fire=r.ReadBoolean();
+            }
+            if(!world.TryGetValue(id,out item)||index>=item.parts.Length)continue;
+            Part b=item.parts[index];
+            if(!b.rb || !Wire.Newer(b.stamp,n))continue;
+            bool first=b.stamp==0;b.stamp=n;
+            if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
+            if(!alive)continue;
+            b.pos=pos;b.angle=rot;
+            if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
+            if(b.limb)b.limb.Health=hp;
+            if(b.phys){
+                b.phys.Temperature=temp;b.phys.Charge=charge;
+                if(fire!=b.phys.OnFire){if(fire)b.phys.Ignite(false);else b.phys.Extinguish();}
+            }
+        }
+    }
+    void LateUpdate(){
+        if(Guest){
+            float f=1-Mathf.Exp(-35*Time.unscaledDeltaTime);
+            foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
+                var t=b.rb.transform;Vector2 from=t.position;
+                var pos=(from-b.pos).sqrMagnitude>9?b.pos:Vector2.Lerp(from,b.pos,f);
+                t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
+            }
+        }else if(host && scene)foreach(var p in peers)if(p.held){
+            if(!p.edit || Now-p.lastPointer>0.6f){p.held=null;continue;}
+            if(scene.Paused || p.held.bodyType!=RigidbodyType2D.Dynamic)p.held.position=p.pointer+p.offset;
+        }
+    }
+    void FixedUpdate(){
+        if(host)foreach(var p in peers)if(p.held && p.edit && p.held.bodyType==RigidbodyType2D.Dynamic){
+            p.held.velocity=Vector2.ClampMagnitude((p.pointer+p.offset-p.held.position)*15,45);
+            p.held.angularVelocity*=0.85f;
+        }
+    }
+    void Controls(){
+        var p=peers[0];Vector2 pos=scene.MousePosition;
+        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
+        if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
+        if(Input.GetMouseButtonDown(0)){drag=true;ActionPacket(p,Act.Grab,pos);}
+        if(Input.GetKeyDown(KeyCode.F))ActionPacket(p,Act.Use,pos);
+        if(Input.GetKeyDown(KeyCode.X))ActionPacket(p,Act.Freeze,pos);
+        if(Input.GetKeyDown(KeyCode.Delete))ActionPacket(p,Act.Delete,pos);
+        if(Input.GetKeyDown(KeyCode.Comma))ActionPacket(p,Act.RotateL,pos);
+        if(Input.GetKeyDown(KeyCode.Period))ActionPacket(p,Act.RotateR,pos);
+    }
+    void ActionPacket(Peer p,Act a,Vector2 pos){Send(p,Op.Action,w=>{w.Write((byte)a);WritePos(w,pos);});}
+    void Apply(Peer p,BinaryReader r){
+        Act a=(Act)r.ReadByte();var pos=ReadPos(r);
+        if(a==Act.Drop){p.held=null;return;}
+        Part picked=null;Item target=null;float best=0.25f*0.25f;
+        foreach(var item in world.Values)foreach(var part in item.parts){
+            if(!part.rb || !part.phys || !part.phys.Selectable || !part.rb.gameObject.activeInHierarchy)continue;
+            float d=(part.rb.ClosestPoint(pos)-pos).sqrMagnitude;
+            if(d<best){best=d;picked=part;target=item;}
+        }
+        if(picked==null || peers.Any(q=>q!=p && q.held==picked.rb))return;
+        var body=picked.rb;
+        switch(a){
+            case Act.Grab:p.pointer=pos;p.lastPointer=Now;p.held=body;p.offset=body.position-pos;p.nextRelease=Now+0.15f;break;
+            case Act.Use:picked.phys.ForceSendUse();break;
+            case Act.Delete:if(p.delete){CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
+            case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
+            case Act.RotateL:body.rotation+=15;break;
+            case Act.RotateR:body.rotation-=15;break;
+        }
+    }
+}
+}
+
+
+
+
+

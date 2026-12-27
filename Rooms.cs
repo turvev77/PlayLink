@@ -1,0 +1,106 @@
+﻿using System;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using Steamworks;
+using Steamworks.Data;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+namespace PlayLink {
+public sealed partial class Link {
+    Lobby? room;
+    Task<Lobby?> request;
+    bool creating,readArgs,startingScene;
+    volatile string invite;
+    ulong wanted;
+    float poll,loadStart;
+    HashSet<ulong> excluded=new HashSet<ulong>();
+    void RichJoin(Friend f,string args){
+        const string prefix="+connect_lobby ";
+        if(args!=null && args.StartsWith(prefix))invite=args.Substring(prefix.Length);
+    }
+    void JoinRequested(Lobby l,SteamId inviter){invite=l.Id.Value.ToString();}
+    void LeaveRoom(){
+        if(room.HasValue && SteamClient.IsValid){
+            if(host)SteamFriends.SetRichPresence("connect","");
+            room.Value.Leave();
+        }
+        room=null;excluded.Clear();startingScene=false;
+    }
+    void CreateRoom(){
+        if(Active||request!=null||room.HasValue)return;
+        creating=true;status="Создаём комнату Steam…";Trace("create lobby");
+        request=SteamMatchmaking.CreateLobbyAsync(4);
+    }
+    void JoinRoom(ulong id){
+        if(id==0 || Active || request!=null || room.HasValue)return;
+        creating=false;status="Входим в комнату…";Trace("join lobby");
+        request=SteamMatchmaking.JoinLobbyAsync(id);
+    }
+    ulong RoomId(Friend f){
+        if(!f.IsPlayingThisGame)return 0;
+        var info=f.GameInfo;
+        if(info.HasValue && info.Value.Lobby.HasValue)return info.Value.Lobby.Value.Id.Value;
+        return 0;
+    }
+    void RoomUpdate(){
+        if(!SteamClient.IsValid)return;
+        if(!readArgs){
+            readArgs=true;var a=Environment.GetCommandLineArgs();
+            for(int i=0;i+1<a.Length;i++)if(a[i]=="+connect_lobby")invite=a[i+1];
+        }
+        if(invite!=null){
+            var s=invite;invite=null;ulong id;
+            if(ulong.TryParse(s,out id) && !Active && !room.HasValue){wanted=id;open=true;Trace("Steam join requested");}
+        }
+        if(wanted!=0 && !Active && request==null && !room.HasValue){
+            ulong id=wanted;wanted=0;JoinRoom(id);
+        }
+        if(request!=null && request.IsCompleted){
+            var done=request;request=null;
+            if(done.Status!=TaskStatus.RanToCompletion || !done.Result.HasValue){
+                status="Войти не удалось. Проверьте доступ и свободные места.";Trace("lobby failure "+done.Exception);return;
+            }
+            room=done.Result;var l=room.Value;
+            if(creating){
+                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("playlink","3") ||
+                    !l.SetData("map",MapLoaderBehaviour.CurrentMap.UniqueIdentity) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
+                    LeaveRoom();status="Ошибка настройки комнаты";return;
+                }
+                l.SetJoinable(true);host=true;
+                SteamFriends.SetRichPresence("connect","+connect_lobby "+l.Id.Value);scene=Global.main;tab=0;Refresh();
+                status="Комната для друзей открыта";Trace("friends lobby ready");
+            }else{
+                if(l.GetData("playlink")!="3" || !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
+                    status="Нужен друг с PlayLink 0.3";LeaveRoom();return;
+                }
+                Trace("joined lobby");tab=0;
+                if(!Global.main){
+                    startingScene=true;loadStart=Now;status="Загрузка карты…";
+                }else Add(l.Owner);
+            }
+        }
+        if(!room.HasValue)return;
+        var lobby=room.Value;
+        if(startingScene){
+            if(Now-Mathf.Abs(loadStart)>90){LeaveRoom();status="Карта не загрузилась";return;}
+            if(Global.main && CatalogBehaviour.Main && MapLoaderBehaviour.CurrentMap){
+                startingScene=false;Add(lobby.Owner);
+            }else if(loadStart>=0 && MapRegistry.GetAllMaps().Any()){
+                var map=MapRegistry.GetAllMaps().FirstOrDefault(x=>x && x.UniqueIdentity==lobby.GetData("map"));
+                if(!map){LeaveRoom();status="Карта недоступна";return;}
+                MapLoaderBehaviour.CurrentMap=map;SceneManager.LoadSceneAsync("Main");loadStart=-Now;
+            }
+            return;
+        }
+        if(Now<poll)return;poll=Now+1;
+        if(host){
+            var members=lobby.Members.ToArray();
+            foreach(var f in members)if(f.Id.Value!=SteamClient.SteamId.Value && f.IsFriend && !excluded.Contains(f.Id.Value) && !peers.Any(p=>p.id==f.Id.Value))Add(f);
+            foreach(var p in peers.ToArray())if(!members.Any(x=>x.Id.Value==p.id))Remove(p,"Игрок вышел из комнаты",false);
+        }else if(Guest && lobby.Owner.Id.Value!=peers[0].id)Remove(peers[0],"Хост закрыл комнату",false);
+    }
+}
+}
+
+

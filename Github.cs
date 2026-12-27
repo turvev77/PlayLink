@@ -1,0 +1,49 @@
+﻿using System;
+using System.IO;
+using System.Net;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+using System.IO.Compression;
+using System.Reflection;
+public static partial class Package {
+    public static string Release;
+    public class Asset {public string name,digest,browser_download_url; public long size;}
+    public class Info {public string tag_name; public bool draft,prerelease; public Asset[] assets;}
+    static byte[] Fetch(string url,int limit){
+        var req=(HttpWebRequest)WebRequest.Create(url);
+        req.UserAgent="PlayLink-Windows/1.0";req.Timeout=30000;req.ReadWriteTimeout=30000;
+        req.MaximumAutomaticRedirections=4;
+        using(var res=(HttpWebResponse)req.GetResponse())
+        using(var input=res.GetResponseStream())
+        using(var ms=new MemoryStream()){
+            Require(res.ResponseUri.Scheme=="https" && res.ContentLength<=limit,"Недопустимый ответ GitHub");
+            var buf=new byte[16384];int n;
+            while((n=input.Read(buf,0,buf.Length))>0){Require(ms.Length+n<=limit,"Ответ слишком большой");ms.Write(buf,0,n);}
+            return ms.ToArray();
+        }
+    }
+    static bool Owned(string path){
+        string h=Hash(path);
+        if(h=="1425C4E68B9439C12199BDD9F01CE647BB55CEC6B76B3E1738EA1F67CF80CDD8" || h=="2EA51AF2DC6EE448FF174EC2214205982C275E190132F7E9D876D1B8FC81F140")return true;
+        try{return AssemblyName.GetAssemblyName(path).Name=="PlayLink";}catch{return false;}
+    }
+    static MemoryStream Bundle(bool remove){
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        var ms=new MemoryStream();
+        using(var input=typeof(Package).Assembly.GetManifestResourceStream("loader.zip"))input.CopyTo(ms);
+        if(!remove){
+            var info=new JavaScriptSerializer().Deserialize<Info>(Encoding.UTF8.GetString(Fetch("https://api.github.com/repos/turvev77/PlayLink/releases/latest",1048576)));
+            Require(!info.draft && !info.prerelease && info.assets!=null,"Нет опубликованного релиза.");
+            Asset a=info.assets.SingleOrDefault(x=>x.name=="PlayLink.dll");
+            Require(a!=null && a.size>0 && a.size<=8388608 && a.browser_download_url.StartsWith("https://github.com/turvev77/PlayLink/releases/download/",StringComparison.Ordinal),"Нет подходящего PlayLink.dll");
+            var bytes=Fetch(a.browser_download_url,8388608);
+            Require(bytes.Length==a.size && String.Equals(a.digest,"sha256:"+Hash(new MemoryStream(bytes)),StringComparison.OrdinalIgnoreCase),"Проверка SHA-256 не пройдена. Изменений нет.");
+            Release=info.tag_name;
+            ms.Position=0;
+            using(var zip=new ZipArchive(ms,ZipArchiveMode.Update,true))
+            using(var dst=zip.CreateEntry(Mod.Replace('\\','/')).Open())dst.Write(bytes,0,bytes.Length);
+        }
+        ms.Position=0;return ms;
+    }
+}
