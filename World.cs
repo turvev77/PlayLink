@@ -13,19 +13,26 @@ public sealed partial class Link {
         public LimbBehaviour limb;
         public Vector2 pos;
         public float angle;
-        public uint stamp;
+        public uint stamp,detail,wounds;
+        public float received;
+        public Vector2 speed;
+        public DamagableMachineryBehaviour machine;
+        public DestroyableBehaviour destruct;
+        public bool hadWounds,previousAlive;
+        public float resend,lastHP,lastTemp,lastCharge;
+        public bool lastFire;
     }
     class Item {
         public int id;
         public GameObject root;
         public string asset;
-        public Part[] parts;
+        public Part[] parts;public Effects fx;
     }
     readonly Dictionary<int,Item> world=new Dictionary<int,Item>();
     readonly HashSet<GameObject> tracked=new HashSet<GameObject>();
     int serial,count;
     uint frame;
-    bool drag;
+    bool drag; Rigidbody2D confirmed;Vector2 grabOffset;
     static void WritePos(BinaryWriter w,Vector2 v){w.Write(v.x);w.Write(v.y);}
     static Vector2 ReadPos(BinaryReader r){return new Vector2(Wire.Number(r),Wire.Number(r));}
     static float Safe(float v,float limit){return float.IsNaN(v)?0:Mathf.Clamp(v,-limit,limit);}
@@ -59,8 +66,8 @@ public sealed partial class Link {
     bool Track(GameObject obj,string name,int id){
         var bodies=obj.GetComponentsInChildren<Rigidbody2D>(true);
         if(bodies.Length==0 || bodies.Length>64 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
-        var item=new Item{id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
-            phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
+        var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
+            machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
         world.Add(id,item);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
         else foreach(var b in bodies)b.simulated=false;
@@ -75,7 +82,7 @@ public sealed partial class Link {
     }
     void ClearWorld(){
         foreach(var item in world.Values.ToArray())Forget(item);
-        tracked.Clear();drag=false;
+        tracked.Clear();drag=false;ClearCables();
     }
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
@@ -97,7 +104,7 @@ public sealed partial class Link {
     }
     void Sync(Peer p){
         p.nextSync=Now+3;Send(p,Op.Reset);
-        foreach(var item in world.Values)Describe(p,item);
+        foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts)b.resend=0;if(item.fx!=null)item.fx.repeat=0;}
     }
     // A frame is a set of independent datagrams. Each body rejects older updates.
     void Frames(){
@@ -111,6 +118,11 @@ public sealed partial class Link {
                 for(int i=0;i<item.parts.Length;i++){
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
+                    float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
+                    if(b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
+                        hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire)))continue;
+                    b.resend=Now+.45f+((item.id+i)%15)*.023f;b.previousAlive=alive;
+                    if(alive){b.pos=rb.position;b.angle=rb.rotation;b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;}
                     w.Write(item.id);w.Write((byte)i);w.Write(alive);
                     if(alive){
                         WritePos(w,rb.position);w.Write(Safe(rb.rotation%360,360));
@@ -130,6 +142,15 @@ public sealed partial class Link {
     }
     void Replica(Op op,BinaryReader r){
         Item item;
+        if(op==Op.Effect){ReceiveEffects(r);return;}
+        if(op==Op.Grip){
+            int key=r.ReadInt32(),i=r.ReadByte();var offset=ReadPos(r);
+            if(drag && world.TryGetValue(key,out item) && i<item.parts.Length){confirmed=item.parts[i].rb;grabOffset=offset;}
+            return;
+        }
+        if(op==Op.Cable){ReceiveCables(r);return;}
+        if(op==Op.Detail){ReceiveDetails(r);return;}
+        if(op==Op.Wounds){ReceiveWounds(r);return;}
         if(op==Op.Reset){ClearWorld();return;}
         if(op==Op.Time){
             bool pause=r.ReadBoolean(),slow=r.ReadBoolean();
@@ -162,7 +183,9 @@ public sealed partial class Link {
             bool first=b.stamp==0;b.stamp=n;
             if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
             if(!alive)continue;
-            b.pos=pos;b.angle=rot;
+            float dt=Now-b.received;
+            b.speed=!first && dt>.012f && dt<.2f?Vector2.ClampMagnitude((pos-b.pos)/dt,18):Vector2.zero;
+            b.received=Now;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(b.limb)b.limb.Health=hp;
             if(b.phys){
@@ -173,12 +196,19 @@ public sealed partial class Link {
     }
     void LateUpdate(){
         if(Guest){
-            float f=1-Mathf.Exp(-35*Time.unscaledDeltaTime);
+            float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
                 var t=b.rb.transform;Vector2 from=t.position;
-                var pos=(from-b.pos).sqrMagnitude>9?b.pos:Vector2.Lerp(from,b.pos,f);
+                float age=Now-b.received;
+                var predicted=b.pos;
+                if(scene && !scene.Paused && age<.1f)
+                    predicted+=b.speed*Mathf.Min(.04f,age)*Mathf.Clamp01((.1f-age)/.05f);
+                if(drag && b.rb==confirmed && scene && age<.16f)
+                    predicted+=Vector2.ClampMagnitude(((Vector2)scene.MousePosition+grabOffset-predicted)*.6f,.38f);
+                var pos=(from-b.pos).sqrMagnitude>9?b.pos:Vector2.Lerp(from,predicted,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }
+            DrawCables();
         }else if(host && scene)foreach(var p in peers)if(p.held){
             if(!p.edit || Now-p.lastPointer>0.6f){p.held=null;continue;}
             if(scene.Paused || p.held.bodyType!=RigidbodyType2D.Dynamic)p.held.position=p.pointer+p.offset;
@@ -192,7 +222,7 @@ public sealed partial class Link {
     }
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
-        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
+        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;confirmed=null;ActionPacket(p,Act.Drop,pos);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
         if(Input.GetMouseButtonDown(0)){drag=true;ActionPacket(p,Act.Grab,pos);}
         if(Input.GetKeyDown(KeyCode.F))ActionPacket(p,Act.Use,pos);
@@ -214,7 +244,8 @@ public sealed partial class Link {
         if(picked==null || peers.Any(q=>q!=p && q.held==picked.rb))return;
         var body=picked.rb;
         switch(a){
-            case Act.Grab:p.pointer=pos;p.lastPointer=Now;p.held=body;p.offset=body.position-pos;p.nextRelease=Now+0.15f;break;
+            case Act.Grab:p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.offset=body.position-pos;p.nextRelease=Now+0.15f;
+                Send(p,Op.Grip,w=>{w.Write(target.id);w.Write((byte)Array.IndexOf(target.parts,picked));WritePos(w,p.offset);});break;
             case Act.Use:picked.phys.ForceSendUse();break;
             case Act.Delete:if(p.delete){CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
             case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
@@ -224,6 +255,12 @@ public sealed partial class Link {
     }
 }
 }
+
+
+
+
+
+
 
 
 

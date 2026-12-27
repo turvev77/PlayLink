@@ -17,8 +17,8 @@ public sealed partial class Link {
     void OnGUI(){
         GUI.depth=-100;
         if(Active && scene && scene.camera){
-            foreach(var p in peers)if(p.ready && Now-p.lastPointer<1){
-                var v=scene.camera.WorldToScreenPoint(p.pointer);
+            foreach(var p in peers)if(p.ready && p.cursorSeq!=0 && Now-p.lastPointer<1){
+                var v=scene.camera.WorldToScreenPoint(CursorAt(p));
                 GUI.color=Color.cyan;
                 GUI.Label(new Rect(v.x-6,Screen.height-v.y-11,200,25),"+  "+p.name);
                 GUI.color=Color.white;
@@ -34,7 +34,7 @@ public sealed partial class Link {
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-720*z)/2,(Screen.height-524*z)/2,0),Quaternion.identity,new Vector3(z,z,1));
         Box(0,0,720,524,new Color(.057f,.081f,.12f,.99f));
         Box(0,0,720,4,mint);
-        TextAt(24,15,280,"PLAYLINK   /   0.3",21,true);
+        TextAt(24,15,280,"PLAYLINK   /   0.4",21,true);
         TextAt(322,16,315,host?"Хост   ·   друзья Steam":Guest?"Гость   ·   Steam":"People Playground   /   "+GameInfo.Version,14,false);
         if(Btn(636,16,62,"F8   ×",false))open=false;
         string[] tabs={"Комната","Друзья","Чат","Диагностика"};
@@ -80,10 +80,9 @@ public sealed partial class Link {
                 if(Btn(24,247,320,"Создать комнату",true))CreateRoom();
             }else TextAt(24,247,320,"Для создания откройте карту",14,false);
             if(Btn(362,247,334,"Подключиться к игре",false)){Refresh();tab=1;}
-            TextAt(24,333,668,"Приглашение можно принять в Steam. Карта хоста загрузится автоматически.",15,false);
             return;
         }
-        TextAt(24,128,490,(MapLoaderBehaviour.CurrentMap?MapLoaderBehaviour.CurrentMap.name:"Карта")+"   /   "+world.Count+" объектов   ·   "+count+" тел",17,true);
+        TextAt(24,128,490,(MapLoaderBehaviour.CurrentMap?MapLoaderBehaviour.CurrentMap.name:"Карта")+"   /   "+world.Count+"/1024 объектов   ·   "+count+" тел",17,true);
         if(Btn(550,130,146,"Отключиться",false)){Stop();status="Сеанс закрыт";return;}
         int y=185;
         foreach(var p in peers.ToArray()){
@@ -98,12 +97,9 @@ public sealed partial class Link {
             y+=48;
         }
         if(host){
-            TextAt(24,337,668,"Зелёным отмечены доступные игроку действия.",14,false);
             if(Btn(24,395,260,"Пригласить через Steam",true) && room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);
             if(Btn(295,395,190,"Список друзей",false)){Refresh();tab=1;}
         }else{
-            TextAt(24,267,670,"Закройте меню через F8. Выберите предмет и нажмите Q или E.",15,false);
-            TextAt(24,309,670,"ЛКМ — тянуть     F — активировать     X — закрепить     Delete — удалить",14,false);
             if(Btn(24,395,205,"Обновить мир",true) && peers[0].ready)Send(peers[0],Op.Sync);
         }
     }
@@ -140,7 +136,7 @@ public sealed partial class Link {
         }
     }
     void Stats(){
-        TextAt(24,132,670,"Steam Relay   /   "+SteamNetworkingUtils.Status+"      ·      Тела   "+count+"/256",17,true);
+        TextAt(24,132,670,"Steam Relay   /   "+SteamNetworkingUtils.Status+"      ·      Тела   "+count+"/1536",17,true);
         int y=186;foreach(var p in peers){
             TextAt(24,y,670,p.name+"    "+p.rtt+" мс    ↑ "+p.sent+"    ↓ "+p.received+"    Пропущено "+p.drops+"    Ошибок "+p.errors,14,false);
             y+=51;
@@ -152,5 +148,9 @@ public sealed partial class Link {
     }
 }
 }
+
+
+
+
 
 

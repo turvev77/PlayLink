@@ -8,16 +8,17 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.3.0")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.4.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
         public string name;
         public long key,challenge;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
+        public Build build;public float nextBuild;
         public int drops,txBytes,rxBytes,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public bool ready,edit=true,spawn=true,delete;
-        public Vector2 pointer,offset;
+        public Vector2 pointer,offset,origin; public uint cursorSeq; public float blendTime;
         public Rigidbody2D held;
     }
     readonly List<Peer> peers=new List<Peer>();
@@ -25,8 +26,8 @@ public sealed partial class Link : BaseUnityPlugin {
     Harmony hooks;
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
-    float tick,heartbeat;
-    string status="Выберите друга. Карта загрузится автоматически.";
+    float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
+    string status="Steam  •  PlayLink 0.4";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -37,7 +38,7 @@ public sealed partial class Link : BaseUnityPlugin {
         hooks=new Harmony("playlink.ppg.coop");
         try {
             Patch(typeof(CatalogBehaviour),"Spawn","OnSpawn",new[]{typeof(SpawnableAsset),typeof(bool)});
-            Patch(typeof(CatalogBehaviour),"Spawn","LocalOnly",new[]{typeof(Contraption),typeof(bool)});
+            Patch(typeof(CatalogBehaviour),"Spawn","OnBlueprint",new[]{typeof(Contraption),typeof(bool)});
             Patch(typeof(ToolControllerBehaviour),"Update","LocalOnly",Type.EmptyTypes);
             Patch(typeof(ToolControllerBehaviour),"FixedUpdate","LocalOnly",Type.EmptyTypes);
             SteamFriends.OnGameLobbyJoinRequested+=JoinRequested;
@@ -119,7 +120,7 @@ public sealed partial class Link : BaseUnityPlugin {
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
                 Stop();status="Карта или Steam недоступны";return;
             }
-            if(host)Scan();
+            if(host && Now>=scanAt){scanAt=Now+.09f;Scan();}
             foreach(var p in peers.ToArray()){
 
                 if(!p.ready && Now>=p.nextHello){
@@ -156,23 +157,29 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.3 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.4 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
             if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);All(Op.Heart);}
-            if(Now>=tick && peers.Count!=0){
-                tick=Now+(host && count>120?0.095f:0.055f);
+            if(Now>=cursorTick && peers.Count!=0){
+                cursorTick=Now+0.032f; ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
-                All(Op.Cursor,w=>{WritePos(w,v);w.Write(drag);},true);
-                if(host && peers.Any(p=>p.ready))Frames();
+                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);},true);
+            }
+            if(host && peers.Any(q=>q.ready)){
+                if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:.039f);Frames();}
+                PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();open=true;status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
     }
     bool Shed(Peer p,byte op){
-        if(p.packets<=(host?80:360) || (op!=(byte)Op.Cursor && op!=(byte)Op.Frame && op!=(byte)Op.Time))return false;
+        if(p.packets<=(host?100:900) || (op!=(byte)Op.Cursor && op!=(byte)Op.Frame && op!=(byte)Op.Time))return false;
         if(++p.drops==1)Trace("burst: skipping transient updates");
         return true;
+    }
+    Vector2 CursorAt(Peer p){
+        return Vector2.Lerp(p.origin,p.pointer,(Now-p.lastPointer)/Mathf.Max(.001f,p.blendTime));
     }
     void Receive(Peer p,BinaryReader r){
         long key;var op=Wire.Header(r,out key);
@@ -211,7 +218,11 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Pong:float dt=Now-r.ReadSingle();if(dt>=0 && dt<40)p.rtt=(int)(dt*1000);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
             case Op.Cursor:
-                p.pointer=ReadPos(r);p.lastPointer=Now;
+                uint seq=r.ReadUInt32(); if(!Wire.Newer(p.cursorSeq,seq))return;
+                Vector2 next=ReadPos(r);
+                p.origin=p.cursorSeq==0 || Now-p.lastPointer>0.5f?next:CursorAt(p);
+                p.blendTime=Mathf.Clamp(Now-p.lastPointer,0.018f,0.062f);
+                p.cursorSeq=seq;p.pointer=next;p.lastPointer=Now;
                 if(!r.ReadBoolean() && host && p.held && Now-p.nextRelease>0)p.held=null;
                 return;
             case Op.Chat:
@@ -222,18 +233,25 @@ public sealed partial class Link : BaseUnityPlugin {
                 Log(msg);return;
         }
         if(host){
+            if(op==Op.Blueprint){ReadBuild(p,r);return;}
             if(++p.actions>32){p.drops++;return;}
             if(op==Op.Spawn){
                 string asset=Wire.Str(r,160);bool flip=r.ReadBoolean();Vector2 pos=ReadPos(r);
-                string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":!Spawn(asset,pos,flip)?"Предмет недоступен или достигнут лимит тел":"Создан "+asset;
+                string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов 1024":!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
                 if(Now>=p.nextSpawn)p.nextSpawn=Now+0.16f;
-                Trace("spawn "+Wire.Clean(asset)+" result="+reply);Send(p,Op.Feedback,w=>w.Write(Wire.Clean(reply,140)));
+                Trace("spawn "+Wire.Clean(asset)+" result="+(reply??"ok"));if(reply!=null)Send(p,Op.Feedback,w=>w.Write(Wire.Clean(reply,140)));
             }else if(op==Op.Action && p.edit)Apply(p,r);
             else if(op==Op.Sync && Now>=p.nextSync)Sync(p);
         }else Replica(op,r);
     }
 }
 }
+
+
+
+
+
+
 
 
 
