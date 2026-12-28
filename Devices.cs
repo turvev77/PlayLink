@@ -10,7 +10,8 @@ public sealed partial class Link {
     readonly System.Collections.Generic.HashSet<MonoBehaviour> replicas=new System.Collections.Generic.HashSet<MonoBehaviour>();
     void PatchDevices(){
         foreach(var type in new[]{typeof(ThrusterbedBehaviour),typeof(IonThrusterBehaviour),typeof(HoverThrusterBehaviour),
-            typeof(JetEngineBehaviour),typeof(FanBehaviour),typeof(GeneratorBehaviour),typeof(BoatMotorBehaviour),typeof(CarBehaviour)}){
+            typeof(JetEngineBehaviour),typeof(FanBehaviour),typeof(GeneratorBehaviour),typeof(BoatMotorBehaviour),typeof(CarBehaviour),
+            typeof(CentrifugeBehaviour),typeof(DetectorBehaviour),typeof(EnergySwordBehaviour),typeof(GyrostabiliserBehaviour),typeof(HeatingElementBehaviour),typeof(HoverboxBehaviour),typeof(HovercarBehaviour),typeof(ImmobilityFieldBehaviour),typeof(IndustrialGyrostabiliserBehaviour),typeof(MagnetBehaviour),typeof(PistonBehaviour),typeof(TeslaCoilBehaviour)}){
             EffectHook(type,"FixedUpdate","SimulateDevice");
         }
     }
@@ -57,6 +58,26 @@ public sealed partial class Link {
             else if(t==typeof(BulbBehaviour))k=17;
             else if(t==typeof(SirenBehaviour))k=18;
             else if(t==typeof(ActivationToggleBehaviour)){k=19;method="UpdateActivation";}
+            else if(t==typeof(CentrifugeBehaviour)){k=20;method="UpdateActivation";}
+            else if(t==typeof(DetectorBehaviour)){k=21;method="UpdateActivated";}
+            else if(t==typeof(EnergySwordBehaviour)){k=22;}
+            else if(t==typeof(GyrostabiliserBehaviour)){k=23;}
+            else if(t==typeof(HeatingElementBehaviour)){k=24;}
+            else if(t==typeof(HoverboxBehaviour)){k=25;}
+            else if(t==typeof(HovercarBehaviour)){k=26;}
+            else if(t==typeof(ImmobilityFieldBehaviour)){k=27;method="UpdateActivation";}
+            else if(t==typeof(IndustrialGyrostabiliserBehaviour)){k=28;}
+            else if(t==typeof(LaserBehaviour)){k=29;method="UpdateActivation";}
+            else if(t==typeof(MagnetBehaviour)){k=30;method="UpdateActivated";}
+            else if(t==typeof(ParticleMachineBehaviour)){k=31;method="UpdateActivation";}
+            else if(t==typeof(PistonBehaviour)){k=32;}
+            else if(t==typeof(PointerBehaviour)){k=33;method="UpdateLight";}
+            else if(t==typeof(SpeedometerBehaviour)){k=34;method="UpdateActivation";}
+            else if(t==typeof(TelevisionBehaviour)){k=35;method="UpdateActivation";}
+            else if(t==typeof(TeslaCoilBehaviour)){k=36;}
+            else if(t==typeof(ThermometerBehaviour)){k=37;method="UpdateActivation";}
+            else if(t==typeof(HeartMonitorBehaviour)){k=38;method="UpdateActivation";}
+            else if(t==typeof(CardiopulmonaryBypassMachineBehaviour)){k=39;method="UpdateActivation";}
             else return null;
             var d=new Device{target=c,kind=k,field=AccessTools.Field(t,k==3?"CurrentIndex":k<3?"chosenIndex":"Activated")};
             if(array!=null)d.variants=AccessTools.Field(t,array);
@@ -76,6 +97,7 @@ public sealed partial class Link {
             bool active=value==1;
             if(Read()!=value){
                 field.SetValue(target,active);
+                if(kind==22)AccessTools.Method(typeof(EnergySwordBehaviour),"SetActivation").Invoke(target,new object[]{false});
                 if(refresh!=null)refresh.Invoke(target,null);
             }
             if(active && kind==6)UpdateFlame(progress);

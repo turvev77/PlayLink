@@ -61,7 +61,7 @@ public sealed partial class Link {
                     effect.transform.right=end;
                 }else{
                     var flash=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"flash").GetValue(gun) as ParticleSystem;
-                    if(flash)flash.Play(true);
+                    if(flash)flash.Play(true);else StartCoroutine(FlashAfterStart(gun));
                 }
             }else if(item.bomb){
                 var prefab=kind==7?item.bomb.UnderwaterVFXOverride:item.bomb.VFXOverride;
@@ -82,6 +82,12 @@ public sealed partial class Link {
             }
             StartCoroutine(ReturnTracer(pool,go));
         }
+    }
+    System.Collections.IEnumerator FlashAfterStart(FirearmBehaviour gun){
+        yield return null;
+        if(!gun)yield break;
+        var flash=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"flash").GetValue(gun) as ParticleSystem;
+        if(flash)flash.Play(true);
     }
     System.Collections.IEnumerator ReturnTracer(BulletTracerPool pool,GameObject go){
         yield return null;

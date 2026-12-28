@@ -74,7 +74,7 @@ public sealed partial class Link {
     }
     bool Track(GameObject obj,string name,int id){
         var bodies=obj.GetComponentsInChildren<Rigidbody2D>(true);
-        if(bodies.Length==0 || bodies.Length>64 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
+        if(bodies.Length==0 || bodies.Length>128 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
         world.Add(id,item);BindDevices(item);tracked.Add(obj);count+=bodies.Length;
@@ -114,7 +114,7 @@ public sealed partial class Link {
     }
     void Sync(Peer p){
         Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
-        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.repeat=0;}
+        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.extraDue=item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
@@ -154,6 +154,7 @@ public sealed partial class Link {
     }
     void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Extra){ReadExtra(r);return;}
         if(op==Op.Device){ReceiveDevice(r);return;}
         Item item;
         if(op==Op.Burst){RenderBurst(r);return;}

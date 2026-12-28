@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.10")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.11")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -30,7 +30,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.1.10";
+    string status="Steam  •  PlayLink 0.1.11";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -197,7 +197,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.10 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.11 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

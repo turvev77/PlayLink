@@ -9,7 +9,8 @@ public sealed partial class Link {
     static readonly Type[] tools={typeof(CableWireTool),typeof(RigidWireTool),typeof(CopperWireTool),typeof(EnergyWireTool),
         typeof(BloodWireTool),typeof(ChainWireTool),typeof(FixedCableTool),typeof(SpringWireTool),typeof(StrongSpringWireTool),
         typeof(UseWireTool),typeof(RedUseWireTool),typeof(BlueUseWireTool),typeof(DestructibleUseWireTool),
-        typeof(DestructibleRedUseWireTool),typeof(DestructibleBlueUseWireTool),typeof(DestructibleSpringWireTool)};
+        typeof(DestructibleRedUseWireTool),typeof(DestructibleBlueUseWireTool),typeof(DestructibleSpringWireTool),
+        typeof(HeatPipeTool),typeof(RopeTool),typeof(WoodStrutTool),typeof(SteelBindingTool),typeof(WoodenBindingTool),typeof(BandageWireTool)};
     readonly Dictionary<int,WireBehaviour> cables=new Dictionary<int,WireBehaviour>();
     readonly Dictionary<AnchoredJoint2D,int> kinds=new Dictionary<AnchoredJoint2D,int>();
     bool building;
@@ -19,7 +20,8 @@ public sealed partial class Link {
         return controller?controller.CurrentTool:null;
     }
     void ClearCables(){
-        traces.Clear();if(!host)foreach(var c in cables.Values)if(c)Destroy(c);
+        if(!host)foreach(var link in links.Values)if(link)Destroy(link);
+        links.Clear();traces.Clear();if(!host)foreach(var c in cables.Values)if(c)Destroy(c);
         cables.Clear();kinds.Clear();
     }
     // A reset can remove a newly created joint before Unity calls Start.
@@ -33,6 +35,9 @@ public sealed partial class Link {
         return false;
     }
     void PatchVanilla(){
+        foreach(var type in new[]{typeof(ActivationLinkTool),typeof(PhaseLinkTool)})
+            Patch(type,"OnLinkCreate","LinkInput",new[]{typeof(Vector2),typeof(Vector2),typeof(PhysicalBehaviour),typeof(PhysicalBehaviour)});
+        Patch(typeof(LinkDeviceBehaviour),"OnUserDelete","LinkDelete",Type.EmptyTypes);
         Patch(typeof(WireBehaviour),"OnDestroy","BeforeWireDestroy",Type.EmptyTypes);
         foreach(var m in tools.Select(t=>t.GetMethod("OnJointCreate",System.Reflection.BindingFlags.DeclaredOnly|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)).Where(m=>m!=null).Distinct())
             hooks.Patch(m,new HarmonyMethod(typeof(Link),"JointInput"));
@@ -122,6 +127,12 @@ public sealed partial class Link {
         int k;if(kinds.TryGetValue(c.untypedJoint,out k))return k;
         var u=c as UseWireBehaviour;
         if(u)return (u.CanBreak?12:9)+Math.Min(2,(int)u.Channel);
+        if(c is HeatPipeBehaviour)return 16;
+        if(c is RopeBehaviour)return 17;
+        if(c is WoodStrutBehaviour)return 18;
+        if(c is WoodenBindingBehaviour)return 20;
+        if(c is SteelBindingBehaviour)return 19;
+        if(c is AppliedBandageBehaviour)return 21;
         if(c is CopperWireBehaviour)return 2;
         if(c is EnergyWireBehaviour)return 3;
         if(c is BloodWireBehaviour)return 4;
@@ -130,6 +141,46 @@ public sealed partial class Link {
         if(c is SpringCableBehaviour)return 7;
         if(c is RigidWireBehaviour)return 1;
         return c is CableBehaviour?0:-1;
+    }
+    readonly Dictionary<int,LinkDeviceBehaviour> links=new Dictionary<int,LinkDeviceBehaviour>();
+    static bool LinkDelete(LinkDeviceBehaviour __instance){
+        if(LocalOnly())return true;
+        foreach(var entry in self.links)if(entry.Value==__instance){
+            var p=self.peers[0];if(p.edit && p.delete)self.Send(p,Op.Cable,w=>{w.Write(entry.Key);w.Write(false);});
+            return false;
+        }
+        return true;
+    }
+    static bool LinkInput(LinkDeviceTool __instance,Vector2 __0,Vector2 __1,PhysicalBehaviour __2,PhysicalBehaviour __3){
+        if(LocalOnly())return true;
+        var p=self.peers[0];if(!p.edit)return false;
+        var bytes=self.EncodeLink(0,__instance is ActivationLinkTool,__2,__3,__0,__1);
+        if(bytes!=null)self.Send(p,Op.Cable,w=>w.Write(bytes));return false;
+    }
+    byte[] EncodeLink(int key,bool signal,PhysicalBehaviour first,PhysicalBehaviour other,Vector2 start,Vector2 end){
+        int a,b,i,j;
+        if(!first || !other || !Address(first.rigidbody,out a,out i) || !Address(other.rigidbody,out b,out j))return null;
+        using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            w.Write(key);w.Write(true);w.Write((byte)(signal?22:23));
+            w.Write(a);w.Write((byte)i);WritePos(w,start);w.Write(b);w.Write((byte)j);WritePos(w,end);
+            return stream.ToArray();
+        }
+    }
+    void PublishLinks(){
+        links.Clear();
+        foreach(var link in FindObjectsOfType<LinkDeviceBehaviour>()){
+            if(links.Count>=512)break;
+            if(!(link is ActivationLinkBehaviour || link is PhaseLinkBehaviour))continue;
+            int key=link.GetInstanceID();
+            var data=EncodeLink(key,link is ActivationLinkBehaviour,link.GetComponent<PhysicalBehaviour>(),link.Other,link.LocalOffset,link.OtherLocalOffset);
+            if(data==null)continue;
+            links[key]=link;
+            foreach(var p in peers)if(p.ready){
+                byte[] old;
+                if(p.sentWires.TryGetValue(key,out old)&&data.SequenceEqual(old))continue;
+                if(Send(p,Op.Cable,w=>w.Write(data)))p.sentWires[key]=data;
+            }
+        }
     }
     void PublishCables(){
         foreach(var j in kinds.Keys.Where(x=>!x).ToArray())kinds.Remove(j);
@@ -146,7 +197,8 @@ public sealed partial class Link {
                 if(Send(p,Op.Cable,w=>w.Write(data)))p.sentWires[key]=data;
             }
         }
-        foreach(var p in peers)foreach(var key in p.sentWires.Keys.Where(x=>!cables.ContainsKey(x)).ToArray()){
+        PublishLinks();
+        foreach(var p in peers)foreach(var key in p.sentWires.Keys.Where(x=>!cables.ContainsKey(x) && !links.ContainsKey(x)).ToArray()){
             if(Send(p,Op.Cable,w=>{w.Write(key);w.Write(false);}))p.sentWires.Remove(key);
         }
     }
@@ -158,20 +210,35 @@ public sealed partial class Link {
     void ReceiveCables(BinaryReader r,Peer sender=null){
         int key=r.ReadInt32();WireBehaviour prior;cables.TryGetValue(key,out prior);
         if(!r.ReadBoolean()){
+            LinkDeviceBehaviour link;
+            if(links.TryGetValue(key,out link) && link && (sender==null || sender.delete)){Destroy(link);links.Remove(key);}
             if(prior && (sender==null || sender.delete)){Destroy(prior);cables.Remove(key);}
             return;
         }
-        int k=r.ReadByte();if(k>=tools.Length || (sender!=null && (key!=0 || cables.Count>=512)))return;
+        int k=r.ReadByte();if(k>23 || (sender!=null && (key!=0 || cables.Count>=512)))return;
         var a=ResolveBody(r.ReadInt32(),r.ReadByte());var anchor=ReadPos(r);
         int target=r.ReadInt32();var b=ResolveBody(target,r.ReadByte());var end=ReadPos(r);
+        if(k>=22){
+            if(!a || !b || a==b || (sender!=null && (key!=0 || links.Count>=512)))return;
+            var first=a.GetComponent<PhysicalBehaviour>();var second=b.GetComponent<PhysicalBehaviour>();
+            if(sender!=null && (!first.Selectable || !second.Selectable ||
+                (a.ClosestPoint(a.transform.TransformPoint(anchor))-(Vector2)a.transform.TransformPoint(anchor)).sqrMagnitude>1 ||
+                (b.ClosestPoint(b.transform.TransformPoint(end))-(Vector2)b.transform.TransformPoint(end)).sqrMagnitude>1))return;
+            LinkDeviceBehaviour link;
+            if(sender==null && links.TryGetValue(key,out link) && link)Destroy(link);
+            link=k==22?(LinkDeviceBehaviour)a.gameObject.AddComponent<ActivationLinkBehaviour>():a.gameObject.AddComponent<PhaseLinkBehaviour>();
+            link.Other=second;link.LocalOffset=anchor;link.OtherLocalOffset=end;
+            link.Invisible=ToolWheelBehaviour.Instance.ToolVisibility==(Visibility)1;
+            links[sender==null?key:link.GetInstanceID()]=link;return;
+        }
         float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();
-        if(!a || (target!=0&&!b) || a==b || len<0)return;
+        if(!a || (target!=0&&!b) || (a==b && k!=21) || len<0)return;
         if(prior && (!prior.untypedJoint || prior.untypedJoint.attachedRigidbody!=a || prior.untypedJoint.connectedBody!=b || Kind(prior)!=k)){
             Destroy(prior);cables.Remove(key);prior=null;
         }
         if(sender!=null){
             if(!a.GetComponent<PhysicalBehaviour>().Selectable || (b&&!b.GetComponent<PhysicalBehaviour>().Selectable))return;
-            if(!b && (k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
+            if(!b && (k==16 || k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
             var pointA=(Vector2)a.transform.TransformPoint(anchor);var pointB=b?(Vector2)b.transform.TransformPoint(end):end;
             if(!Valid(pointA)||!Valid(pointB)|| (a.ClosestPoint(pointA)-pointA).sqrMagnitude>1 || (b && (b.ClosestPoint(pointB)-pointB).sqrMagnitude>1))return;
             len=Vector2.Distance(pointA,pointB);if(len>20000)return;

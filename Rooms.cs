@@ -73,7 +73,7 @@ public sealed partial class Link {
             }else{
                 if(l.GetData("playlink")!=Wire.LobbyVersion){status="Разные версии PlayLink. Обновите мод на обоих ПК.";LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    status="Нужен друг с PlayLink 0.1.10";LeaveRoom();return;
+                    status="Нужен друг с PlayLink 0.1.11";LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){

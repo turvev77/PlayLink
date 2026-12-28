@@ -6,6 +6,13 @@ namespace PlayLink {
 public sealed partial class Link {
     class Effects {
         public SpriteRenderer[] sprites;
+        public SpriteRenderer[] extra;
+        public bool[] visible;
+        public ParticleSystem[] more;
+        public byte[] lastExtra,deferred;
+        public uint extraSeq;
+        public float extraDue;
+        public int created=Time.frameCount;
         public ParticleSystem[] particles;
         public AudioSource[] sounds;
         public CosmeticRotationBehaviour[] wheels;
@@ -28,6 +35,9 @@ public sealed partial class Link {
             e.wheels=go.GetComponentsInChildren<CosmeticRotationBehaviour>(true).Take(8).ToArray();
             e.anim=go.GetComponentsInChildren<Animator>(true).Take(4).ToArray();
             e.sprites=go.GetComponentsInChildren<SpriteRenderer>(true).Take(24).ToArray();
+            e.visible=new bool[e.sprites.Length];
+            e.extra=go.GetComponentsInChildren<SpriteRenderer>(true).Skip(24).Take(120).ToArray();
+            e.more=go.GetComponentsInChildren<ParticleSystem>(true).Skip(16).Take(48).ToArray();
             e.clips=go.GetComponentsInChildren<TrivialAnimationBehaviour>(true).Take(12).ToArray();
             e.legacy=go.GetComponentsInChildren<Animation>(true).Take(4).ToArray();
             e.rotors=e.sprites.Where(x=>x.transform!=go.transform && !x.GetComponent<Rigidbody2D>()).Select(x=>x.transform).Distinct().Take(12).ToArray();
@@ -44,6 +54,7 @@ public sealed partial class Link {
         using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
+            SendExtra(item,e);
             using(var ms=new MemoryStream())
             using(var w=new BinaryWriter(ms)){
                 w.Write(item.id);
@@ -57,7 +68,7 @@ public sealed partial class Link {
                 }
                 w.Write((byte)e.particles.Length);
                 foreach(var f in e.particles){
-                    w.Write(f && f.isPlaying && f.gameObject.activeInHierarchy && f.emission.enabled);
+                    w.Write(f && f.isEmitting && f.gameObject.activeInHierarchy && f.emission.enabled);
                     w.Write(f?Safe(f.emission.rateOverTimeMultiplier,10000):0);
                     w.Write(f?Safe(f.main.startSpeedMultiplier,10000):0);
                 }
@@ -94,6 +105,34 @@ public sealed partial class Link {
         SendAnimations(batch);
         }
     }
+    void SendExtra(Item item,Effects e){
+        if(e.extra.Length+e.more.Length==0)return;
+        using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            w.Write(item.id);w.Write((byte)e.extra.Length);w.Write((byte)e.more.Length);
+            foreach(var s in e.extra){
+                w.Write(s && s.enabled && s.gameObject.activeInHierarchy);
+                Color32 c=s?s.color:Color.clear;w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
+            }
+            foreach(var f in e.more)w.Write(f && f.isEmitting);
+            var bytes=stream.ToArray();
+            if(e.lastExtra!=null && Now<e.extraDue && bytes.SequenceEqual(e.lastExtra))return;
+            e.lastExtra=bytes;e.extraDue=Now+1;
+            All(Op.Extra,x=>{x.Write(effectSerial);x.Write(bytes);},true);
+        }
+    }
+    void ReadExtra(BinaryReader r){
+        uint seq=r.ReadUInt32();Item item;if(!world.TryGetValue(r.ReadInt32(),out item))return;
+        var e=item.fx;if(!Wire.Newer(e.extraSeq,seq) || r.ReadByte()!=e.extra.Length || r.ReadByte()!=e.more.Length)return;
+        e.extraSeq=seq;
+        foreach(var s in e.extra){
+            bool on=r.ReadBoolean();var c=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
+            if(s){s.enabled=on;s.color=c;}
+        }
+        foreach(var f in e.more){
+            bool on=r.ReadBoolean();if(!f || on==f.isEmitting)continue;
+            if(on)f.Play(false);else f.Stop(false,ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
     void SendAnimations(MemoryStream batch){
         if(batch.Length>0)All(Op.Effect,x=>{x.Write(effectSerial);x.Write(batch.GetBuffer(),0,(int)batch.Length);},true);
     }
@@ -107,6 +146,10 @@ public sealed partial class Link {
         Item item;
         if(!world.TryGetValue(r.ReadInt32(),out item)||!item.root||item.fx==null)return;
         var e=item.fx;if(!Wire.Newer(e.seq,seq))return;e.seq=seq;
+        if(e.created==Time.frameCount){
+            r.BaseStream.Position=0;e.deferred=r.ReadBytes((int)r.BaseStream.Length);return;
+        }
+        e.deferred=null;
         foreach(var d in item.devices)if(d.kind==6){
             d.progress=r.ReadByte()/255f;
             if(!d.pending && d.value==1)d.UpdateFlame(d.progress);
@@ -114,8 +157,9 @@ public sealed partial class Link {
         float jet=e.intensity=r.ReadByte()/255f;
         if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(jet);
         if(r.ReadByte()!=e.sprites.Length)return;
-        foreach(var s in e.sprites){
-            bool visible=r.ReadBoolean();var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());int order=r.ReadInt32();
+        for(int n=0;n<e.sprites.Length;n++){
+            var s=e.sprites[n];
+            bool visible=e.visible[n]=r.ReadBoolean();var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());int order=r.ReadInt32();
             if(!s)continue;
             if(visible && !s.gameObject.activeSelf && !s.GetComponent<Rigidbody2D>())s.gameObject.SetActive(true);
             s.enabled=visible;s.color=color;s.sortingOrder=order;
@@ -127,7 +171,7 @@ public sealed partial class Link {
                 if(!f.gameObject.activeSelf)f.gameObject.SetActive(true);
                 var emission=f.emission;emission.enabled=true;emission.rateOverTimeMultiplier=Mathf.Max(0,rate);
                 var main=f.main;main.startSpeedMultiplier=speed;
-                if(!f.isPlaying && f.gameObject.activeInHierarchy)f.Play(false);
+                if(!f.isEmitting && f.gameObject.activeInHierarchy)f.Play(false);
             }else if(f.isPlaying)f.Stop(false,ParticleSystemStopBehavior.StopEmitting);
         }
         if(r.ReadByte()!=e.sounds.Length)return;
@@ -173,6 +217,15 @@ public sealed partial class Link {
         foreach(var item in world.Values){
             foreach(var d in item.devices)if(d.pending && Time.frameCount>d.received)d.Apply();
             var e=item.fx;if(e==null || e.seq==0)continue;
+            if(e.deferred!=null && e.created!=Time.frameCount){
+                uint seq=e.seq;e.seq=0;
+                using(var reader=new BinaryReader(new MemoryStream(e.deferred)))ReadAnimation(seq,reader);
+            }
+            if(e.deferred!=null)continue;
+            for(int n=0;n<e.sprites.Length;n++){
+                var sprite=e.sprites[n];
+                if(sprite && sprite.enabled!=e.visible[n])sprite.enabled=e.visible[n];
+            }
             if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(e.intensity);
             for(int i=0;i<e.rotors.Length;i++){
                 var t=e.rotors[i];if(!t)continue;
