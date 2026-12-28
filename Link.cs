@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.7.0")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.8")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -16,7 +16,10 @@ public sealed partial class Link : BaseUnityPlugin {
         public long key,challenge;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
         public Build build;public float nextBuild;
-        public int drops,txBytes,rxBytes,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
+        public readonly Queue<byte[]> backlog=new Queue<byte[]>();
+        public float retryAt,queueStart;public bool congested;
+        public float rateAt,upRate,downRate;public long lastTx,lastRx;
+        public long txBytes,rxBytes;public int drops,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
         public Rigidbody2D held;public TargetJoint2D spring;public float turn,clockAt,nextGreeting;public int missingChecks;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
@@ -27,7 +30,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.7";
+    string status="Steam  •  PlayLink 0.1.8";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -70,7 +73,7 @@ public sealed partial class Link : BaseUnityPlugin {
     void Add(Friend f){
         if(peers.Count>=3 || peers.Any(x=>x.id==f.Id.Value))return;
         scene=Global.main;
-        if(!host){wasPaused=scene.Paused;wasSlow=scene.SlowMotion;}
+        if(!host){skippedTicks=recoveredTicks=0;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;}
         var p=new Peer{id=f.Id,name=Wire.Clean(f.Name,24),seen=Now,challenge=Token()};
         peers.Add(p);
         SteamNetworkingUtils.InitRelayNetworkAccess();
@@ -85,7 +88,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready+" relay="+SteamNetworkingUtils.Status);
         Release(p);peers.Remove(p);
-        if(!host){LeaveRoom();pendingMap=null;loading=null;}
+        if(!host){otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
             ClearWorld();
             if(scene && scene==Global.main){
@@ -101,15 +104,37 @@ public sealed partial class Link : BaseUnityPlugin {
         lines.Clear();draft="";drag=false;
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
-        if(fast && Now<p.resume)return false;
+        if(fast && (Now<p.resume || p.backlog.Count>0))return false;
         var bytes=Wire.Pack(op,op==Op.Hello?0:p.key,payload);
-        int result=SteamPipe.Send(p.id,bytes,fast);p.sent++;p.txBytes+=bytes.Length;if(result!=1)p.errors++;
+        if(!fast && p.backlog.Count>0 && op!=Op.Bye)return Enqueue(p,bytes);
+        int result=SteamPipe.Send(p.id,bytes,fast);
+        if(result==1){p.sent++;p.txBytes+=bytes.Length;return true;}
+        p.errors++;
         if(result!=1 && fast)p.resume=Now+.15f;
         if(result!=1 && Now>=p.nextError){
             p.nextError=Now+3;status="Steam · "+(Result)result;
             Trace("send "+op+" result="+(Result)result+" relay="+SteamNetworkingUtils.Status);
         }
-        return result==1;
+        if(!fast && op!=Op.Bye && (Result)result==Result.LimitExceeded)return Enqueue(p,bytes);
+        return false;
+    }
+    bool Enqueue(Peer p,byte[] bytes){
+        if(p.backlog.Count>=2048){p.congested=true;return false;}
+        if(p.backlog.Count==0){p.retryAt=Now+.08f;p.queueStart=Now;}
+        p.backlog.Enqueue(bytes);return true;
+    }
+    void Drain(Peer p){
+        if(p.backlog.Count==0 || Now<p.retryAt)return;
+        if(p.congested || Now-p.queueStart>10){
+            Remove(p,"Очередь Steam переполнена. Подключитесь повторно.",false);return;
+        }
+        for(int i=0;i<24 && p.backlog.Count>0;i++){
+            var bytes=p.backlog.Peek();
+            if(SteamPipe.Send(p.id,bytes,false)!=1){p.retryAt=Now+.12f;p.errors++;return;}
+            p.backlog.Dequeue();p.sent++;p.txBytes+=bytes.Length;
+        }
+        if(p.backlog.Count==0)Trace("Steam queue drained");
+        else p.queueStart=Now;
     }
     void Permissions(Peer p){
         if(!p.edit)Release(p);
@@ -128,6 +153,8 @@ public sealed partial class Link : BaseUnityPlugin {
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
                 Stop();status="Карта или Steam недоступны";return;
             }
+            foreach(var queued in peers.ToArray())Drain(queued);
+            if(!Active)return;
             if(host && Now>=scanAt){scanAt=Now+.09f;Scan();}
             foreach(var p in peers.ToArray()){
 
@@ -156,8 +183,13 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(loading!=null) return;
             }
             foreach(var p in peers.ToArray()){
+                if(Now>=p.rateAt+1){
+                    float interval=p.rateAt==0?1:Now-p.rateAt;
+                    p.upRate=(p.txBytes-p.lastTx)/(interval*1024);p.downRate=(p.rxBytes-p.lastRx)/(interval*1024);
+                    p.rateAt=Now;p.lastTx=p.txBytes;p.lastRx=p.rxBytes;
+                }
                 if(Now>=p.report){
-                    Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" ping="+p.rtt+"ms bodies="+count+" relay="+SteamNetworkingUtils.Status);
+                    Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" queued="+p.backlog.Count+" repaired="+recoveredTicks+" skipped="+skippedTicks+" ping="+p.rtt+"ms bodies="+count+" relay="+SteamNetworkingUtils.Status);
                     p.report=Now+10;
                 }
                 if(!host && p.ready && Now-p.seen>6 && Now>=p.nextSync){
@@ -165,7 +197,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.7 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.8 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -173,7 +205,9 @@ public sealed partial class Link : BaseUnityPlugin {
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+0.032f; ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
+                if(!Valid(v))v=Vector2.zero;
                 All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);},true);
+                if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
                 if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:.039f);Frames();}
@@ -206,7 +240,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapLoaderBehaviour.CurrentMap.UniqueIdentity);});
                 return;
             }
-            p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
+            p.backlog.Clear();p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
         }
@@ -243,6 +277,7 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;
             case Op.Pong:float dt=Now-r.ReadSingle();if(dt>=0 && dt<40)p.rtt=(int)(dt*1000);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
+            case Op.Pointers:if(!host)ReceivePointers(r);return;
             case Op.Cursor:
                 uint seq=r.ReadUInt32(); if(!Wire.Newer(p.cursorSeq,seq))return;
                 Vector2 next=ReadPos(r);

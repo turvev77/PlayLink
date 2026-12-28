@@ -87,7 +87,7 @@ public sealed partial class Link {
     void ClearWorld(){
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
-        nextBlueprint=0;pendingFrames.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
+        nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
@@ -108,13 +108,13 @@ public sealed partial class Link {
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
     }
     void Sync(Peer p){
-        Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
+        Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
     void Frames(){
-        ++frame;
+        if(++frame==0)++frame;
         SendClockIfChanged();chunks.Clear();
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
@@ -141,6 +141,10 @@ public sealed partial class Link {
             }
             if(stream.Length>0)Flush(stream);
             for(int j=0;j<chunks.Count;j++)All(Op.Frame,outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);},true);
+            if(chunks.Count>=3){
+                var extra=Wire.Parity(chunks);
+                All(Op.Frame,x=>{x.Write(frame);x.Write((byte)chunks.Count);x.Write((byte)chunks.Count);x.Write(extra);},true);
+            }
         }
     }
     void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
@@ -151,7 +155,7 @@ public sealed partial class Link {
         if(op==Op.Cable){ReceiveCables(r);return;}
         if(op==Op.Detail){ReceiveDetails(r);return;}
         if(op==Op.Wounds){ReceiveWounds(r);return;}
-        if(op==Op.Reset){ClearWorld();return;}
+        if(op==Op.Reset){uint boundary=r.ReadUInt32();ClearWorld();lastApplied=boundary;return;}
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){
@@ -191,6 +195,7 @@ public sealed partial class Link {
         }
     }
     void LateUpdate(){
+        if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
@@ -205,9 +210,10 @@ public sealed partial class Link {
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
         turnInput=0;
-        if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
+        if(drag && (!Input.GetMouseButton(0)||open || !Valid(pos) || !(CurrentTool() is DragTool))){drag=false;ActionPacket(p,Act.Drop,Vector2.zero);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
         if(!p.edit)return;
+        if(!Valid(pos))return;
         if(!drag && !(CurrentTool() is DragTool))return;
         if(drag){
             float direction=(InputSystem.Held("left") || Input.GetKey(KeyCode.LeftArrow)?1:0)-(InputSystem.Held("right") || Input.GetKey(KeyCode.RightArrow)?1:0);

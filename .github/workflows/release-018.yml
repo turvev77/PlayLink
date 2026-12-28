@@ -1,0 +1,73 @@
+name: Publish PlayLink 0.1.8
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-018.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.1.8-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/cc5c11e7fd389a8224ca9de28d8ccbe6c10380c4" --jq .content | base64 --decode > "$archive"
+          echo "0750ba0e0187fc94f90388a78fd7c27ca425ed680153a6462afc3da3cdf7f9fa  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          source_tag=v0.6.0
+          if gh release view v0.1.6 >/dev/null 2>&1; then source_tag=v0.1.6; fi
+          gh release download "$source_tag" -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo '2a8a8ecaffa39d4e65e69899871bbbd977c761f546cea49b3016093069fb9eb9  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+          Закройте игру и обновите PlayLink на всех ПК. Протокол 8 несовместим с предыдущими сборками. Версия 1.0 зарезервирована для стабильного релиза.
+
+          - Гости видят курсоры друг друга. Enter отправляет сообщение в чате.
+          - Добавлено восстановление одной потерянной части крупных кадров физики и защита от устаревших кадров при повторной синхронизации.
+          - При кратком переполнении буфера Steam важные команды повторяются по порядку. В F8 видны скорость передачи, очередь и статистика восстановления.
+
+          Пройдены 219 проверок протокола и локальные игровые тесты, включая постройку на 673 детали. Сеанс на нескольких ПК через Steam отдельно не проверялся.
+          END
+          if ! gh release view v0.1.8 >/dev/null 2>&1; then
+            gh release create v0.1.8 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.1.8 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip
+          fi
+      - name: Renumber historical alpha releases while keeping original source refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in 3:499545956 4:499583130 5:499605363 6:501223292 7:501234822; do
+            n=${pair%:*}; rid=${pair#*:}
+            old="v0.$n.0"; new="v0.1.$n"
+            api="repos/$GH_REPO"
+            gh api "$api/releases/$rid" > current.json
+            tag=$(jq -r .tag_name current.json)
+            [[ "$tag" == "$old" || "$tag" == "$new" ]]
+            sha=$(gh api "$api/git/ref/tags/$old" --jq .object.sha)
+            if ! gh api "$api/git/ref/tags/$new" >/dev/null 2>&1; then
+              gh api -X POST "$api/git/refs" -f ref="refs/tags/$new" -f sha="$sha" --silent
+            fi
+            test "$(gh api "$api/git/ref/tags/$new" --jq .object.sha)" = "$sha"
+            if [[ "$tag" == "$old" ]]; then
+              jq -r .body current.json | sed -E 's/0\.([3-7])(\.0)?\b/0.1.\1/g' > description.md
+              printf '\nАрхивная сборка. В исходной DLL сохранилась маркировка %s.\n' "$old" >> description.md
+              gh api -X PATCH "$api/releases/$rid" -f tag_name="$new" -f name="PlayLink 0.1.$n Alpha · People Playground 1.28.81" -F body=@description.md -f make_latest=false --silent
+            fi
+            aid=$(jq -r --arg file "PlayLink-0.$n-PPG-1.28.81.zip" '.assets[] | select(.name==$file) | .id' current.json)
+            if [[ -n "$aid" ]]; then
+              gh api -X PATCH "$api/releases/assets/$aid" -f name="PlayLink-0.1.$n-PPG-1.28.81.zip" --silent
+            fi
+          done
+          gh release edit v0.1.8 --latest

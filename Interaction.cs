@@ -7,21 +7,32 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     readonly Dictionary<uint,byte[][]> pendingFrames=new Dictionary<uint,byte[][]>();
+    readonly Dictionary<uint,byte[]> repair=new Dictionary<uint,byte[]>();
+    int recoveredTicks,skippedTicks;
+    void DiscardFrame(uint n){
+        if(pendingFrames.Remove(n))skippedTicks++;
+        repair.Remove(n);
+    }
     uint lastApplied;
     void CollectFrame(BinaryReader r){
         uint n=r.ReadUInt32();int j=r.ReadByte(),total=r.ReadByte();
-        if(j>=total || total>64 || !Wire.Newer(lastApplied,n))return;
+        if(total==0 || j>total || total>64 || !Wire.Newer(lastApplied,n))return;
         byte[][] slots;
         if(!pendingFrames.TryGetValue(n,out slots)){
-            if(pendingFrames.Count>=4)pendingFrames.Remove(pendingFrames.Keys.OrderBy(x=>unchecked(x-lastApplied)).First());
+            if(pendingFrames.Count>=4)DiscardFrame(pendingFrames.Keys.OrderBy(x=>unchecked(x-lastApplied)).First());
             pendingFrames[n]=slots=new byte[total][];
         }
         if(slots.Length!=total)return;
-        slots[j]=r.ReadBytes((int)(r.BaseStream.Length-r.BaseStream.Position));
-        if(slots.Any(x=>x==null))return;
+        var partData=r.ReadBytes((int)(r.BaseStream.Length-r.BaseStream.Position));
+        if(j==total)repair[n]=partData;else slots[j]=partData;
+        if(slots.Any(x=>x==null)){
+            byte[] extra;
+            if(!repair.TryGetValue(n,out extra) || !Wire.Recover(slots,extra))return;
+            recoveredTicks++;
+        }
         foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf)))Pose(n,part);
-        lastApplied=n;
-        foreach(var k in pendingFrames.Keys.Where(x=>!Wire.Newer(n,x)).ToArray())pendingFrames.Remove(k);
+        lastApplied=n;pendingFrames.Remove(n);repair.Remove(n);
+        foreach(var k in pendingFrames.Keys.Where(x=>!Wire.Newer(n,x)).ToArray())DiscardFrame(k);
     }
     float clockNext,turnInput;
     bool applyingClock,lastPause,lastSlow;

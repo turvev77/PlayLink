@@ -50,6 +50,21 @@ class ProtocolTests {
         Check(!Wire.SameBytes(content,new byte[]{3,4},0,3));
         Check(!Wire.SameBytes(null,new byte[]{3,4},0,2));
         Check(!Wire.SameBytes(content,new byte[]{3,4,5},-1,3));
+        var rng=new Random(731);
+        foreach(int size in new[]{3,4,9,24,48,64}){
+            var fragments=Enumerable.Range(0,size).Select(i=>{var data=new byte[rng.Next(1,1032)];rng.NextBytes(data);return data;}).ToArray();
+            var parity=Wire.Parity(fragments);
+            Check(parity.Length+18<=Wire.MaxPacket);
+            for(int i=0;i<size;i++){
+                var test=fragments.ToArray();test[i]=null;
+                Check(Wire.Recover(test,parity) && test[i].SequenceEqual(fragments[i]));
+            }
+            var missing=fragments.ToArray();missing[0]=missing[1]=null;
+            Check(!Wire.Recover(missing,parity));
+            Check(!Wire.Recover(fragments,parity));
+            missing[1]=fragments[1];Check(!Wire.Recover(missing,new byte[]{1,2}));
+        }
+        Reject(()=>Wire.Parity(new byte[][]{new byte[1200]}));
         Console.WriteLine("Passed: "+checks);
     }
 }

@@ -14,17 +14,50 @@ public sealed partial class Link {
     void Refresh(){
         friends=SteamClient.IsValid ? SteamFriends.GetFriends().Where(f=>f.IsOnline).OrderByDescending(f=>f.IsPlayingThisGame).ToArray():new Friend[0];
     }
+    readonly Dictionary<ulong,Peer> otherPlayers=new Dictionary<ulong,Peer>();
+    void SharePointers(){
+        foreach(var viewer in peers)if(viewer.ready){
+            var others=peers.Where(p=>p!=viewer && p.ready && p.cursorSeq!=0 && Now-p.lastPointer<1).Take(2).ToArray();
+            if(others.Length==0)continue;
+            Send(viewer,Op.Pointers,w=>{
+                w.Write((byte)others.Length);
+                foreach(var other in others){
+                    w.Write(other.id);w.Write(other.name);w.Write(other.cursorSeq);WritePos(w,other.pointer);
+                }
+            },true);
+        }
+    }
+    void ReceivePointers(System.IO.BinaryReader r){
+        foreach(var key in otherPlayers.Where(x=>Now-x.Value.lastPointer>1).Select(x=>x.Key).ToArray())otherPlayers.Remove(key);
+        int n=r.ReadByte();if(n>2)return;
+        for(int i=0;i<n;i++){
+            ulong id=r.ReadUInt64();string name=Wire.Clean(Wire.Str(r,24),24);
+            uint seq=r.ReadUInt32();var pos=ReadPos(r);Peer p;
+            if(!otherPlayers.TryGetValue(id,out p)){
+                if(otherPlayers.Count>=2)continue;
+                otherPlayers[id]=p=new Peer{id=id,name=name};
+            }
+            if(!Wire.Newer(p.cursorSeq,seq))continue;
+            p.origin=p.cursorSeq==0?pos:CursorAt(p);
+            p.blendTime=Mathf.Clamp(Now-p.lastPointer,.02f,.08f);
+            p.pointer=pos;p.lastPointer=Now;p.cursorSeq=seq;
+        }
+    }
+    void DrawPointer(Peer p,Color color){
+        if(p.cursorSeq==0 || Now-p.lastPointer>=1)return;
+        var v=scene.camera.WorldToScreenPoint(CursorAt(p));
+        GUI.color=color;
+        GUI.Label(new Rect(v.x-6,Screen.height-v.y-11,230,25),"+  "+p.name);
+        GUI.color=Color.white;
+    }
     void OnGUI(){
         GUI.depth=-100;
         if(Active && scene && scene.camera){
-            foreach(var p in peers)if(p.ready && p.cursorSeq!=0 && Now-p.lastPointer<1){
-                var v=scene.camera.WorldToScreenPoint(CursorAt(p));
-                GUI.color=Color.cyan;
-                GUI.Label(new Rect(v.x-6,Screen.height-v.y-11,200,25),"+  "+p.name);
-                GUI.color=Color.white;
-            }
+            int colorIndex=0;
+            foreach(var p in peers)if(p.ready)DrawPointer(p,colorIndex++==0?Color.cyan:colorIndex==2?mint:new Color(1,.77f,.35f));
+            foreach(var p in otherPlayers.Values)DrawPointer(p,colorIndex++==1?mint:new Color(1,.77f,.35f));
             if(!open){
-                GUI.Box(new Rect(12,12,270,26),"PLAYLINK    /    "+(host?"Хост":"Гость")+"    ·    "+peers.Count(p=>p.ready)+" в сети    ·    F8");
+                GUI.Box(new Rect(12,12,270,26),"PLAYLINK    /    "+(host?"Хост":"Гость")+"    ·    "+(peers.Count(p=>p.ready)+otherPlayers.Values.Count(p=>Now-p.lastPointer<1)+1)+" в сети    ·    F8");
                 if(Now-lastLine<6 && lines.Count>0)GUI.Box(new Rect(12,42,520,45),lines.Last());
             }
         }
@@ -34,7 +67,7 @@ public sealed partial class Link {
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-720*z)/2,(Screen.height-524*z)/2,0),Quaternion.identity,new Vector3(z,z,1));
         Box(0,0,720,524,new Color(.057f,.081f,.12f,.99f));
         Box(0,0,720,4,mint);
-        TextAt(24,15,280,"PLAYLINK   /   0.7",21,true);
+        TextAt(24,15,280,"PLAYLINK   /   0.1.8",21,true);
         TextAt(322,16,315,host?"Хост   ·   друзья Steam":Guest?"Гость   ·   Steam":"People Playground   /   "+GameInfo.Version,14,false);
         if(Btn(636,16,62,"F8   ×",false))open=false;
         string[] tabs={"Комната","Друзья","Чат","Диагностика"};
@@ -91,7 +124,9 @@ public sealed partial class Link {
             if(host){
                 if(Btn(330,y,100,"Действия",p.edit)){p.edit=!p.edit;Permissions(p);}
                 if(Btn(438,y,80,"Спавн",p.spawn)){p.spawn=!p.spawn;Permissions(p);}
+                GUI.enabled=p.edit;
                 if(Btn(526,y,108,"Удаление",p.delete && p.edit)){p.delete=!p.delete;Permissions(p);}
+                GUI.enabled=true;
                 if(Btn(642,y,54,"×",false)){excluded.Add(p.id);Remove(p,"Игрок отключён");}
             }
             y+=48;
@@ -100,9 +135,14 @@ public sealed partial class Link {
             if(Btn(24,395,260,"Пригласить через Steam",true) && room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);
             if(Btn(295,395,190,"Список друзей",false)){Refresh();tab=1;}
         }else{
+            foreach(var member in otherPlayers.Values)if(Now-member.lastPointer<1){
+                TextAt(24,y,390,"●  "+member.name,15,true);TextAt(430,y,180,"Гость",14,false);y+=44;
+            }
             var guest=peers[0];
             TextAt(24,320,670,guest.ready?("Действия "+(guest.edit?"✓":"–")+"     Спавн "+(guest.spawn?"✓":"–")+"     Удаление "+(guest.edit&&guest.delete?"✓":"–")):"Ожидание хоста…",15,false);
-            if(Btn(24,395,205,"Обновить мир",true) && peers[0].ready)Send(peers[0],Op.Sync);
+            if(Btn(24,395,205,Now<guest.nextSync?"Обновление…":"Обновить мир",Now>=guest.nextSync) && guest.ready && Now>=guest.nextSync){
+                guest.nextSync=Now+3;Send(guest,Op.Sync);
+            }
         }
     }
     void FriendsPage(){
@@ -131,18 +171,27 @@ public sealed partial class Link {
     void ChatPage(){
         int y=135;foreach(var line in lines){TextAt(24,y,672,line,15,false);y+=44;}
         if(!Active){TextAt(24,400,670,"Чат доступен в комнате",15,false);return;}
+        GUI.SetNextControlName("PlayLinkChat");
         draft=GUI.TextField(new Rect(24,398,512,34),draft,100);
-        if(Btn(548,397,148,"Отправить",true)&&draft.Trim().Length>0){
+        bool enter=GUI.GetNameOfFocusedControl()=="PlayLinkChat" && Event.current.type==EventType.KeyDown &&
+            (Event.current.keyCode==KeyCode.Return || Event.current.keyCode==KeyCode.KeypadEnter);
+        if(enter)Event.current.Use();
+        if((Btn(548,397,148,"Отправить",true)||enter) && Wire.Clean(draft).Trim().Length>0){
             string msg=Wire.Clean(draft);if(host)msg=Wire.Clean(SteamClient.Name,24)+" · "+msg;
-            All(Op.Chat,w=>w.Write(msg));Log("Вы · "+draft);draft="";
+            All(Op.Chat,w=>w.Write(msg));Log("Вы · "+draft);draft="";GUI.FocusControl("PlayLinkChat");
         }
     }
     void Stats(){
         TextAt(24,132,670,"Steam Relay   /   "+SteamNetworkingUtils.Status+"      ·      Тела   "+count+"/1536",17,true);
         int y=186;foreach(var p in peers){
-            TextAt(24,y,670,p.name+"    "+p.rtt+" мс    ↑ "+p.sent+"    ↓ "+p.received+"    Пропущено "+p.drops+"    Ошибок "+p.errors,14,false);
+            TextAt(24,y,205,p.name,14,true);
+            TextAt(232,y,82,p.rtt+" мс",14,false);
+            TextAt(316,y,240,"↑ "+p.upRate.ToString("0.#")+"   ↓ "+p.downRate.ToString("0.#")+" КБ/с",14,false);
+            TextAt(554,y,145,"Ошибок "+p.errors,14,false);
             y+=51;
         }
+        if(Guest)TextAt(24,273,670,"Кадры физики   ·   восстановлено "+recoveredTicks+"   ·   пропущено "+skippedTicks,15,false);
+        TextAt(24,310,670,"Очередь Steam   "+peers.Sum(p=>p.backlog.Count)+"     ·     Пропущено пакетов   "+peers.Sum(p=>p.drops),15,false);
         TextAt(24,350,670,"Журнал сеанса   ·   BepInEx/PlayLink.log",15,false);
         if(Btn(24,401,235,"Скопировать путь",false)){
             GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PlayLink.log");status="Путь скопирован";

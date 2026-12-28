@@ -22,7 +22,18 @@ public sealed partial class Link {
         traces.Clear();if(!host)foreach(var c in cables.Values)if(c)Destroy(c);
         cables.Clear();kinds.Clear();
     }
+    // A reset can remove a newly created joint before Unity calls Start.
+    // The vanilla destructor assumes Initialise already allocated its tracker.
+    readonly HashSet<WireBehaviour> startingWires=new HashSet<WireBehaviour>();
+    static bool BeforeWireDestroy(WireBehaviour __instance,object ___InvisibilityTracker){
+        if(!self || !self.startingWires.Remove(__instance) || ___InvisibilityTracker!=null)return true;
+        IUndoableAction action;
+        if(UndoControllerBehaviour.FindRelevantAction(__instance,out action))UndoControllerBehaviour.DeregisterAction(action);
+        if(__instance.untypedJoint)Destroy(__instance.untypedJoint);
+        return false;
+    }
     void PatchVanilla(){
+        Patch(typeof(WireBehaviour),"OnDestroy","BeforeWireDestroy",Type.EmptyTypes);
         foreach(var m in tools.Select(t=>t.GetMethod("OnJointCreate",System.Reflection.BindingFlags.DeclaredOnly|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)).Where(m=>m!=null).Distinct())
             hooks.Patch(m,new HarmonyMethod(typeof(Link),"JointInput"));
         foreach(var name in new[]{"OnSelect","OnHold","OnFixedHold","OnDeselect"})
@@ -195,7 +206,7 @@ public sealed partial class Link {
             object[] args=tool is FixedWireTool?new object[]{joint,b?(Vector2)b.transform.TransformPoint(end):end}:new object[]{joint};
             AccessTools.Method(type,"OnJointCreate").Invoke(tool,args);
             c=go.GetComponents<WireBehaviour>().Except(before).FirstOrDefault();
-            if(c){c.untypedJoint=joint;kinds[joint]=k;}
+            if(c){c.untypedJoint=joint;kinds[joint]=k;startingWires.Add(c);}
             return c;
         }catch(Exception e){Trace("wire "+type.Name+" "+e);return null;}
         finally{building=false;Destroy(tool);if(!c && joint)Destroy(joint);}

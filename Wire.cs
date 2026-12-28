@@ -2,12 +2,38 @@ using System;
 using System.IO;
 using System.Text;
 namespace PlayLink {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=7;
+    internal const byte Version=8;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
+    // One extra datagram protects a complete physics tick from a single lost fragment.
+    internal static byte[] Parity(System.Collections.Generic.IList<byte[]> fragments){
+        int max=0;
+        foreach(var f in fragments)if(f!=null)max=Math.Max(max,f.Length);
+        if(max>MaxPacket-20 || max==0)throw new InvalidDataException();
+        var result=new byte[max+2];
+        foreach(var f in fragments)if(f!=null){
+            result[0]^=(byte)f.Length;result[1]^=(byte)(f.Length>>8);
+            for(int i=0;i<f.Length;i++)result[i+2]^=f[i];
+        }
+        return result;
+    }
+    internal static bool Recover(byte[][] slots,byte[] parity){
+        int missing=-1;
+        for(int i=0;i<slots.Length;i++)if(slots[i]==null){
+            if(missing>=0)return false;missing=i;
+        }
+        if(missing<0 || parity==null || parity.Length<3 || parity.Length>MaxPacket-18)return false;
+        int n=parity[0]|(parity[1]<<8);
+        foreach(var f in slots)if(f!=null)n^=f.Length;
+        if(n<1 || n>parity.Length-2)return false;
+        var recovered=new byte[n];Buffer.BlockCopy(parity,2,recovered,0,n);
+        foreach(var f in slots)if(f!=null)
+            for(int i=0;i<Math.Min(n,f.Length);i++)recovered[i]^=f[i];
+        slots[missing]=recovered;return true;
+    }
     internal static bool SameBytes(byte[] previous,byte[] buffer,int offset,int count){
         if(previous==null || previous.Length!=count || offset<0 || offset>buffer.Length-count)return false;
         for(int i=0;i<count;i++)if(previous[i]!=buffer[offset+i])return false;
@@ -34,7 +60,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Permissions) throw new InvalidDataException();
+        if(op>Op.Pointers) throw new InvalidDataException();
         return op;
     }
     internal static float Number(BinaryReader r,float max=10000) {
