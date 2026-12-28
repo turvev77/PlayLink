@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           archive=PlayLink-0.7-PPG-1.28.81.zip
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/dist/$archive?ref=$GITHUB_SHA" > "$archive"
+          gh api "repos/$GH_REPO/git/blobs/cfd82f5a50f35d08deaf31e336b2f220b692d5ce" --jq .content | base64 --decode > "$archive"
           echo "027a80ac229f33ad6cc943bfe0f39e34a359cd409f923f0fbad654b42e657d85  $archive" | sha256sum -c -
           unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
           gh release download v0.6.0 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
