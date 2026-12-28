@@ -1,0 +1,35 @@
+name: Publish PlayLink 0.1.9
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-019.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.1.9-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/c2447e14cbcb2ff82fd2a9621ef322d4cc5fa01d" --jq .content | base64 --decode > "$archive"
+          echo "a40db8d81cb85fbbc0fd03a186aecb209ecbea0b2f3a52c5868e91df0efad1d7  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          gh release download v0.1.8 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo '91e9dba0d655afa0e92f3c6ba8c93b3d5b67ea577bc97465c49399ee83a91415  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+          Обновлено меню F8. Тёмная панель с точечной сеткой и мягким свечением, компактная навигация, новый знак PlayLink и плавные переходы. Обновлены оформление чата, поиск друзей и индикатор комнаты. Контекстное меню игры осталось штатным.
+
+          Сетевой протокол 8 совместим с 0.1.8. Закройте игру перед обновлением.
+          END
+          gh release create v0.1.9 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.1.9 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip
