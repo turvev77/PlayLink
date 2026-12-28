@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using UnityEngine;
 namespace PlayLink {
@@ -78,9 +78,7 @@ public sealed partial class Link {
                     b.machine.Health=mhp;
                 }
                 if(b.destruct)b.destruct.broken=(flags&2)!=0;
-                if((flags&8)!=0)b.rb.bodyType=RigidbodyType2D.Static;
-                else if(b.rb.bodyType==RigidbodyType2D.Static)b.rb.bodyType=RigidbodyType2D.Dynamic;
-                b.rb.simulated=false;
+                b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;
             }
             if((flags&4)==0)continue;
             float temp=Wire.Number(r,1000000),numb=r.ReadByte()/255f;int state=r.ReadByte();
@@ -123,11 +121,3 @@ public sealed partial class Link {
     }
 }
 }
-
-
-
-
-
-
-
-

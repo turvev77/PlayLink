@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
@@ -70,7 +70,7 @@ public sealed partial class Link {
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
         world.Add(id,item);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
-        else foreach(var b in bodies)b.simulated=false;
+        else foreach(var b in bodies){b.bodyType=RigidbodyType2D.Kinematic;b.simulated=true;}
         return true;
     }
     void Forget(Item item){
@@ -82,7 +82,7 @@ public sealed partial class Link {
     }
     void ClearWorld(){
         foreach(var item in world.Values.ToArray())Forget(item);
-        ClearBursts();pendingFrames.Clear();lastApplied=0;menuItem=null;turnInput=0;tracked.Clear();drag=false;ClearCables();
+        pendingFrames.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
@@ -103,7 +103,7 @@ public sealed partial class Link {
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
     }
     void Sync(Peer p){
-        clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
+        p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
         foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts)b.resend=0;if(item.fx!=null)item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
@@ -142,7 +142,6 @@ public sealed partial class Link {
     void Replica(Op op,BinaryReader r){
         Item item;
         if(op==Op.Burst){RenderBurst(r);return;}
-        if(op==Op.Context){ReadContext(r);return;}
         if(op==Op.Effect){ReceiveEffects(r);return;}
         if(op==Op.Cable){ReceiveCables(r);return;}
         if(op==Op.Detail){ReceiveDetails(r);return;}
@@ -195,19 +194,15 @@ public sealed partial class Link {
                 var pos=Vector2.Lerp(from,b.pos,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }
-            DrawCables();
+            RefreshAnimations();
         }else if(host && scene)MoveGrabs();
     }
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
         turnInput=0;
-        if(menuItem!=null){
-            if(!menuItem.root || Input.GetKeyDown(KeyCode.Escape) || (Input.GetMouseButtonDown(0) && !menuRect.Contains(MouseGui())))menuItem=null;
-            return;
-        }
         if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
-        if(!drag && Input.GetMouseButtonDown(1)){menuOrigin=MouseGui();ActionPacket(p,Act.Inspect,pos);return;}
+        if(!drag && !(CurrentTool() is DragTool))return;
         if(drag){
             float direction=(InputSystem.Held("left") || Input.GetKey(KeyCode.LeftArrow)?1:0)-(InputSystem.Held("right") || Input.GetKey(KeyCode.RightArrow)?1:0);
             turnInput=direction*(InputSystem.Held("fast")?450:135);
@@ -215,7 +210,6 @@ public sealed partial class Link {
         if(Input.GetMouseButtonDown(0)){drag=true;ActionPacket(p,Act.Grab,pos);}
         if(Input.GetKeyDown(KeyCode.F))ActionPacket(p,Act.Use,pos);
         if(Input.GetKeyDown(KeyCode.X))ActionPacket(p,Act.Freeze,pos);
-        if(Input.GetKeyDown(KeyCode.Delete))ActionPacket(p,Act.Delete,pos);
         if(Input.GetKeyDown(KeyCode.Comma))ActionPacket(p,Act.RotateL,pos);
         if(Input.GetKeyDown(KeyCode.Period))ActionPacket(p,Act.RotateR,pos);
     }
@@ -225,7 +219,7 @@ public sealed partial class Link {
         if(a==Act.Drop){Release(p);return;}
         int requested=r.BaseStream.Position<r.BaseStream.Length?r.ReadInt32():0;
         float value=requested!=0?Wire.Number(r,1000000):0;
-        if(!p.edit && a!=Act.Inspect)return;
+        if(!p.edit)return;
         Part picked=null;Item target=null;float best=0.25f*0.25f;
         foreach(var item in world.Values)foreach(var part in item.parts){
             if(!part.rb || !part.phys || !part.phys.Selectable || !part.rb.gameObject.activeInHierarchy)continue;
@@ -233,8 +227,8 @@ public sealed partial class Link {
             if(d<best){best=d;picked=part;target=item;}
         }
         if(requested!=0){
-            if(requested!=p.inspected || !world.TryGetValue(requested,out target) || p.part>=target.parts.Length)return;
-            picked=target.parts[p.part];
+            int part=r.ReadByte();if(!world.TryGetValue(requested,out target) || part>=target.parts.Length)return;
+            picked=target.parts[part];if(!picked.phys || !picked.phys.Selectable)return;
         }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){p.held.rotation+=a==Act.RotateL?15:-15;return;}
         if(picked==null || !picked.rb || !picked.phys || peers.Any(q=>q!=p && q.held==picked.rb))return;
         var body=picked.rb;
@@ -242,8 +236,6 @@ public sealed partial class Link {
             case Act.Grab:Release(p);p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
                 BeginGrab(p,pos);
                 break;
-            case Act.Inspect:p.inspected=target.id;p.part=(byte)Array.IndexOf(target.parts,picked);
-                Send(p,Op.Context,w=>{w.Write(target.id);w.Write(p.part);w.Write(p.edit);w.Write(p.delete);});break;
             case Act.Ignite:picked.phys.Ignite(false);break;
             case Act.Extinguish:picked.phys.Extinguish();break;
             case Act.Weight:if(picked.phys.IsWeightless)picked.phys.MakeWeightful();else picked.phys.MakeWeightless();break;
@@ -258,7 +250,3 @@ public sealed partial class Link {
     }
 }
 }
-
-
-
-

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -10,12 +10,17 @@ public sealed partial class Link {
         public AudioSource[] sounds;
         public CosmeticRotationBehaviour[] wheels;
         public Animator[] anim;
+        public TrivialAnimationBehaviour[] clips;
+        public Animation[] legacy;
+        public Transform[] rotors;
+        public float[] angles;
+        public float intensity;
         public JetEngineBehaviour jet;
         public uint seq;
         public byte[] previous;
         public float repeat;
         public static Effects Cache(GameObject go){
-            if(go.GetComponentInChildren<PersonBehaviour>(true))return null;
+
             var e=new Effects();
             e.jet=go.GetComponentInChildren<JetEngineBehaviour>(true);
             e.particles=go.GetComponentsInChildren<ParticleSystem>(true).Take(16).ToArray();
@@ -23,14 +28,19 @@ public sealed partial class Link {
             e.wheels=go.GetComponentsInChildren<CosmeticRotationBehaviour>(true).Take(8).ToArray();
             e.anim=go.GetComponentsInChildren<Animator>(true).Take(4).ToArray();
             e.sprites=go.GetComponentsInChildren<SpriteRenderer>(true).Take(24).ToArray();
+            e.clips=go.GetComponentsInChildren<TrivialAnimationBehaviour>(true).Take(12).ToArray();
+            e.legacy=go.GetComponentsInChildren<Animation>(true).Take(4).ToArray();
+            e.rotors=e.sprites.Where(x=>x.transform!=go.transform && !x.GetComponent<Rigidbody2D>()).Select(x=>x.transform).Distinct().Take(12).ToArray();
+            e.angles=new float[e.rotors.Length];
             return e;
         }
     }
     float nextEffects;
     uint effectSerial;
     void PublishEffects(){
+        PublishTraces();
         if(Now<nextEffects)return;
-        ++effectSerial;nextEffects=Now+.09f;
+        ++effectSerial;nextEffects=Now+.05f;
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
             using(var ms=new MemoryStream())
@@ -57,9 +67,21 @@ public sealed partial class Link {
                 foreach(var wheel in e.wheels){w.Write(wheel && wheel.ShouldRotate);w.Write(wheel?Safe(wheel.RotationSpeedTarget,100000):0);}
                 w.Write((byte)e.anim.Length);
                 foreach(var a in e.anim){
-                    var state=a && a.isActiveAndEnabled && a.runtimeAnimatorController && a.layerCount>0?a.GetCurrentAnimatorStateInfo(0):default(AnimatorStateInfo);
-                    w.Write(state.fullPathHash);w.Write(Safe(state.normalizedTime,100000));w.Write(a?Safe(a.speed,100):0);
+                    int layers=a && a.isActiveAndEnabled && a.runtimeAnimatorController?Math.Min(a.layerCount,5):0;
+                    w.Write((byte)layers);
+                    for(int i=0;i<layers;i++){
+                        var state=a.GetCurrentAnimatorStateInfo(i);
+                        w.Write(state.fullPathHash);w.Write(Safe(state.normalizedTime,100000));w.Write(Safe(a.speed,100));Unit(w,a.GetLayerWeight(i));
+                    }
                 }
+                w.Write((byte)e.clips.Length);w.Write((byte)e.legacy.Length);w.Write((byte)e.rotors.Length);
+                foreach(var clip in e.clips)w.Write(clip && clip.IsPlaying);
+                foreach(var animation in e.legacy){
+                    var state=animation?animation.Cast<AnimationState>().Take(128).FirstOrDefault(x=>x.enabled):null;
+                    w.Write((byte)(state==null?255:animation.Cast<AnimationState>().TakeWhile(x=>x!=state).Count()));
+                    if(state!=null){w.Write(Safe(state.normalizedTime,100000));w.Write(Safe(state.speed,100));}
+                }
+                foreach(var t in e.rotors)w.Write(t?t.localEulerAngles.z:0);
                 var packet=ms.ToArray();
                 if(e.previous!=null && e.repeat>Now && packet.SequenceEqual(e.previous))continue;
                 e.previous=packet;e.repeat=Now+1.2f;
@@ -71,7 +93,7 @@ public sealed partial class Link {
         uint seq=r.ReadUInt32();Item item;
         if(!world.TryGetValue(r.ReadInt32(),out item)||!item.root||item.fx==null)return;
         var e=item.fx;if(!Wire.Newer(e.seq,seq))return;e.seq=seq;
-        float jet=r.ReadByte()/255f;
+        float jet=e.intensity=r.ReadByte()/255f;
         if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(jet);
         if(r.ReadByte()!=e.sprites.Length)return;
         foreach(var s in e.sprites){
@@ -103,12 +125,42 @@ public sealed partial class Link {
         }
         if(r.ReadByte()!=e.anim.Length)return;
         foreach(var a in e.anim){
-            int hash=r.ReadInt32();float time=Wire.Number(r,100000),speed=Wire.Number(r,100);
-            if(hash!=0 && a && a.runtimeAnimatorController && a.isActiveAndEnabled && a.HasState(0,hash)){
-                a.speed=Mathf.Max(0,speed);var v=a.GetCurrentAnimatorStateInfo(0);
-                if(v.fullPathHash!=hash || Mathf.Abs(v.normalizedTime-time)>.16f)a.Play(hash,0,time);
+            int layers=r.ReadByte();if(layers>5)return;
+            if(layers>0 && a && !a.isActiveAndEnabled && !a.GetComponent<Rigidbody2D>()){a.gameObject.SetActive(true);a.enabled=true;}
+            for(int i=0;i<layers;i++){
+                int hash=r.ReadInt32();float time=Wire.Number(r,100000),speed=Wire.Number(r,100),weight=r.ReadByte()/255f;
+                if(hash!=0 && a && a.isActiveAndEnabled && a.runtimeAnimatorController && i<a.layerCount && a.HasState(i,hash)){
+                    a.speed=Mathf.Max(0,speed);if(i>0)a.SetLayerWeight(i,weight);
+                    var state=a.GetCurrentAnimatorStateInfo(i);
+                    if(state.fullPathHash!=hash || Mathf.Abs(state.normalizedTime-time)>.08f)a.Play(hash,i,time);
+                }
+            }
+        }
+        if(r.ReadByte()!=e.clips.Length || r.ReadByte()!=e.legacy.Length || r.ReadByte()!=e.rotors.Length)return;
+        foreach(var clip in e.clips){
+            bool play=r.ReadBoolean();if(!clip || !clip.isActiveAndEnabled || clip.IsPlaying==play)continue;
+            if(play)clip.Play();else clip.Stop();
+        }
+        foreach(var animation in e.legacy){
+            int i=r.ReadByte();if(i==255){if(animation && animation.isPlaying)animation.Stop();continue;}
+            float time=Wire.Number(r,100000),speed=Wire.Number(r,100);
+            if(!animation || !animation.isActiveAndEnabled)continue;
+            var state=animation.Cast<AnimationState>().ElementAtOrDefault(i);if(state==null)continue;
+            if(!state.enabled)animation.Play(state.name);
+            state.speed=speed;state.normalizedTime=time;
+        }
+        for(int i=0;i<e.angles.Length;i++)e.angles[i]=Wire.Number(r,361);
+    }
+    void RefreshAnimations(){
+        foreach(var item in world.Values){
+            var e=item.fx;if(e==null || e.seq==0)continue;
+            if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(e.intensity);
+            for(int i=0;i<e.rotors.Length;i++){
+                var t=e.rotors[i];if(!t)continue;
+                var angles=t.localEulerAngles;angles.z=Mathf.LerpAngle(angles.z,e.angles[i],1-Mathf.Exp(-45*Time.unscaledDeltaTime));t.localEulerAngles=angles;
             }
         }
     }
 }
 }
+

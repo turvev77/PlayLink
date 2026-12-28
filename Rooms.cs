@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -72,7 +72,7 @@ public sealed partial class Link {
                 status="Комната для друзей открыта";Trace("friends lobby ready");
             }else{
                 if(l.GetData("playlink")!="5" || !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    status="Нужен друг с PlayLink 0.5";LeaveRoom();return;
+                    status="Нужен друг с PlayLink 0.6";LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
@@ -102,9 +102,3 @@ public sealed partial class Link {
     }
 }
 }
-
-
-
-
-
-

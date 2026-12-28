@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.5.0")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.6.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -19,7 +19,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public int drops,txBytes,rxBytes,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
-        public Rigidbody2D held;public TargetJoint2D spring;public float turn,clockAt;public int inspected;public byte part;
+        public Rigidbody2D held;public TargetJoint2D spring;public float turn,clockAt;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
     }
     readonly List<Peer> peers=new List<Peer>();
     static Link self;
@@ -27,7 +27,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.5";
+    string status="Steam  •  PlayLink 0.6";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -39,13 +39,11 @@ public sealed partial class Link : BaseUnityPlugin {
         try {
             Patch(typeof(CatalogBehaviour),"Spawn","OnSpawn",new[]{typeof(SpawnableAsset),typeof(bool)});
             Patch(typeof(CatalogBehaviour),"Spawn","OnBlueprint",new[]{typeof(Contraption),typeof(bool)});
-            Patch(typeof(ToolControllerBehaviour),"Update","LocalOnly",Type.EmptyTypes);
-            Patch(typeof(ToolControllerBehaviour),"FixedUpdate","LocalOnly",Type.EmptyTypes);
             SteamFriends.OnGameLobbyJoinRequested+=JoinRequested;
             SteamFriends.OnGameRichPresenceJoinRequested+=RichJoin;
             Patch(typeof(Global),"TogglePaused","PauseInput",Type.EmptyTypes);
             Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
-            PatchEffects();
+            PatchVanilla();PatchEffects();
             installed=true;
             Logger.LogInfo("PlayLink ready. F8 / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
@@ -116,8 +114,8 @@ public sealed partial class Link : BaseUnityPlugin {
     }
     void Update(){
         try{
-            if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){menuItem=null;Refresh();}}
-            RoomUpdate();Block(open || menuItem!=null);
+            if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){Refresh();}}
+            RoomUpdate();Block(open);
             if(!Active)return;
             if(Guest && loading!=null){FinishMap();return;}
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
@@ -160,7 +158,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.5 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.6 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -247,6 +245,7 @@ public sealed partial class Link : BaseUnityPlugin {
             }
             if(op==Op.Blueprint){ReadBuild(p,r);return;}
             if(++p.actions>32){p.drops++;return;}
+            if(op==Op.Cable){if(p.edit)ReceiveCables(r,p);return;}
             if(op==Op.Spawn){
                 string asset=Wire.Str(r,160);bool flip=r.ReadBoolean();Vector2 pos=ReadPos(r);
                 string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов 1024":!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
@@ -258,5 +257,3 @@ public sealed partial class Link : BaseUnityPlugin {
     }
 }
 }
-
-

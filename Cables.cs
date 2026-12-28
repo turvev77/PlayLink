@@ -1,100 +1,186 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using HarmonyLib;
 namespace PlayLink {
 public sealed partial class Link {
-    class CableView {
-        public LineRenderer line;
-        public Vector2[] shape;
-        public Vector2 a,b;
-        public Transform start,end;
-        public uint seq;
-        public float seen;
+    static readonly Type[] tools={typeof(CableWireTool),typeof(RigidWireTool),typeof(CopperWireTool),typeof(EnergyWireTool),
+        typeof(BloodWireTool),typeof(ChainWireTool),typeof(FixedCableTool),typeof(SpringWireTool),typeof(StrongSpringWireTool),
+        typeof(UseWireTool),typeof(RedUseWireTool),typeof(BlueUseWireTool),typeof(DestructibleUseWireTool),
+        typeof(DestructibleRedUseWireTool),typeof(DestructibleBlueUseWireTool),typeof(DestructibleSpringWireTool)};
+    readonly Dictionary<int,WireBehaviour> cables=new Dictionary<int,WireBehaviour>();
+    readonly Dictionary<AnchoredJoint2D,int> kinds=new Dictionary<AnchoredJoint2D,int>();
+    bool building;
+    ToolControllerBehaviour controller;
+    ToolBehaviour CurrentTool(){
+        if(!controller)controller=FindObjectOfType<ToolControllerBehaviour>();
+        return controller?controller.CurrentTool:null;
     }
-    readonly Dictionary<int,CableView> cables=new Dictionary<int,CableView>();
-    Material cableMaterial;
-    uint cableSeq;
     void ClearCables(){
-        foreach(var c in cables.Values)if(c.line)Destroy(c.line.gameObject);
-        cables.Clear();if(cableMaterial)Destroy(cableMaterial);
+        traces.Clear();if(!host)foreach(var c in cables.Values)if(c)Destroy(c);
+        cables.Clear();kinds.Clear();
     }
-    void Anchor(BinaryWriter w,Rigidbody2D body,Vector2 point){
-        if(body)foreach(var item in world.Values){
-            for(int i=0;i<item.parts.Length;i++)if(item.parts[i].rb==body){
-                w.Write(item.id);w.Write((byte)i);WritePos(w,body.transform.InverseTransformPoint(point));return;
+    void PatchVanilla(){
+        foreach(var m in tools.Select(t=>t.GetMethod("OnJointCreate",System.Reflection.BindingFlags.DeclaredOnly|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)).Where(m=>m!=null).Distinct())
+            hooks.Patch(m,new HarmonyMethod(typeof(Link),"JointInput"));
+        foreach(var name in new[]{"OnSelect","OnHold","OnFixedHold","OnDeselect"})
+            Patch(typeof(DragTool),name,"LocalOnly",Type.EmptyTypes);
+        Patch(typeof(ToolControllerBehaviour),"HandleIndirectInteraction","LocalOnly",Type.EmptyTypes);
+        foreach(var name in new[]{"ActivateAction","FreezeAction","WeightlessAction","IgniteAction","DeleteAction"})
+            Patch(typeof(ContextMenuBehaviour),name,"MenuAction",Type.EmptyTypes);
+        foreach(var t in new[]{typeof(DistanceJointWireBehaviour),typeof(SpringCableBehaviour),typeof(FixedJointWireBehaviour)})
+            Patch(t,"OnUserDelete","WireDelete",Type.EmptyTypes);
+    }
+    static bool MenuAction(System.Reflection.MethodBase __originalMethod,ContextMenuBehaviour __instance){
+        if(LocalOnly())return true;
+        var p=self.peers[0];
+        foreach(var selected in SelectionController.Main.SelectedObjects.ToArray()){
+            if(!selected)continue;
+            int id,index;
+            if(!self.Address(selected.rigidbody,out id,out index))continue;
+            Act a;
+            switch(__originalMethod.Name){
+                case "ActivateAction":a=Act.Use;break;
+                case "WeightlessAction":a=Act.Weight;break;
+                case "FreezeAction":a=Act.Freeze;break;
+                case "IgniteAction":a=selected.OnFire?Act.Extinguish:Act.Ignite;break;
+                default:a=Act.Delete;break;
             }
+            self.Send(p,Op.Action,w=>{w.Write((byte)a);WritePos(w,selected.transform.position);w.Write(id);w.Write(0f);w.Write((byte)index);});
         }
-        w.Write(0);WritePos(w,point);
+        __instance.Hide();return false;
     }
-    Transform Endpoint(BinaryReader r,out Vector2 pos){
-        int id=r.ReadInt32();int i=id==0?0:r.ReadByte();pos=ReadPos(r);
-        Item item;
-        return world.TryGetValue(id,out item)&&i<item.parts.Length&&item.parts[i].rb?item.parts[i].rb.transform:null;
+    static bool WireDelete(WireBehaviour __instance){
+        if(LocalOnly())return true;
+        foreach(var pair in self.cables)if(pair.Value==__instance){
+            self.Send(self.peers[0],Op.Cable,w=>{w.Write(pair.Key);w.Write(false);});return false;
+        }
+        return true;
+    }
+    bool Address(Rigidbody2D body,out int id,out int i){
+        id=i=0;if(!body)return true;
+        foreach(var item in world.Values)for(int j=0;j<item.parts.Length;j++)
+            if(item.parts[j].rb==body){id=item.id;i=j;return true;}
+        return false;
+    }
+    static bool JointInput(ToolBehaviour __instance,AnchoredJoint2D __0){
+        if(!self || !self.Active || self.building)return true;
+        int kind=Array.IndexOf(tools,__instance.GetType());
+        if(kind<0)return true;
+        if(self.host){self.kinds[__0]=kind;return true;}
+        var data=self.EncodeJoint(0,kind,__0,null);
+        __0.enabled=false;Destroy(__0);
+        if(data!=null)self.Send(self.peers[0],Op.Cable,w=>w.Write(data));
+        return false;
+    }
+    byte[] EncodeJoint(int key,int kind,AnchoredJoint2D joint,WireBehaviour wire){
+        int a,b,i,j;
+        if(!Address(joint.attachedRigidbody,out a,out i)||!Address(joint.connectedBody,out b,out j)||a==0)return null;
+        using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            w.Write(key);w.Write(true);w.Write((byte)kind);
+            w.Write(a);w.Write((byte)i);WritePos(w,joint.anchor);
+            w.Write(b);w.Write((byte)j);WritePos(w,joint.connectedAnchor);
+            var d=joint as DistanceJoint2D;var s=joint as SpringJoint2D;
+            w.Write(d?d.distance:s?s.distance:0);w.Write(joint.enableCollision);
+            if(wire){
+                w.Write(wire.WireWidth);Color32 c=wire.WireColor;
+                w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
+            }
+            return stream.ToArray();
+        }
+    }
+    int Kind(WireBehaviour c){
+        int k;if(kinds.TryGetValue(c.untypedJoint,out k))return k;
+        var u=c as UseWireBehaviour;
+        if(u)return (u.CanBreak?12:9)+Math.Min(2,(int)u.Channel);
+        if(c is CopperWireBehaviour)return 2;
+        if(c is EnergyWireBehaviour)return 3;
+        if(c is BloodWireBehaviour)return 4;
+        if(c is ChainBehaviour)return 5;
+        if(c is FixedCableBehaviour)return 6;
+        if(c is SpringCableBehaviour)return 7;
+        if(c is RigidWireBehaviour)return 1;
+        return c is CableBehaviour?0:-1;
     }
     void PublishCables(){
-        ++cableSeq;
-        using(var ms=new MemoryStream())
-        using(var w=new BinaryWriter(ms)){
-            int sent=0;
-            foreach(var wire in FindObjectsOfType<WireBehaviour>()){
-                var lr=wire.lineRenderer;var joint=wire.untypedJoint;
-                if(!lr || !lr.enabled || !lr.gameObject.activeInHierarchy || !joint || lr.positionCount<2)continue;
-                if(++sent>512)break;
-                int n=Math.Min(16,lr.positionCount);var pts=new Vector2[n];bool valid=true;
-                for(int j=0;j<n;j++){
-                    var v=lr.GetPosition(Mathf.RoundToInt(j*(lr.positionCount-1f)/(n-1)));
-                    pts[j]=lr.useWorldSpace?v:lr.transform.TransformPoint(v);valid &=Valid(pts[j]);
-                }
-                if(!valid)continue;
-                var src=joint.attachedRigidbody;var dst=joint.connectedBody;
-                Vector2 local=joint.transform.TransformPoint(joint.anchor);
-                if((pts[0]-local).sqrMagnitude>(pts[n-1]-local).sqrMagnitude)Array.Reverse(pts);
-                w.Write(wire.GetInstanceID());w.Write((byte)n);
-                Anchor(w,src,pts[0]);Anchor(w,dst,pts[n-1]);
-                Color32 color=wire.WireColor;if(color.a==0)color=lr.startColor;
-                w.Write(color.r);w.Write(color.g);w.Write(color.b);w.Write(color.a);
-                w.Write(Mathf.Clamp(wire.WireWidth>0?wire.WireWidth:lr.startWidth,.002f,5f));
-                w.Write(lr.sortingOrder);w.Write(lr.sortingLayerID);
-                for(int j=0;j<n;j++)WritePos(w,pts[j]);
-                if(ms.Length>875){CableBatch(ms);ms.SetLength(0);}
+        foreach(var j in kinds.Keys.Where(x=>!x).ToArray())kinds.Remove(j);
+        cables.Clear();
+        foreach(var c in FindObjectsOfType<WireBehaviour>()){
+            if(cables.Count>=512)break;
+            if(!c.untypedJoint)continue;
+            int kind=Kind(c),key=c.GetInstanceID();if(kind<0)continue;
+            var data=EncodeJoint(key,kind,c.untypedJoint,c);if(data==null)continue;
+            cables[key]=c;
+            foreach(var p in peers)if(p.ready){
+                byte[] old;
+                if(p.sentWires.TryGetValue(key,out old)&&data.SequenceEqual(old))continue;
+                Send(p,Op.Cable,w=>w.Write(data));p.sentWires[key]=data;
             }
-            if(ms.Length>0)CableBatch(ms);
+        }
+        foreach(var p in peers)foreach(var key in p.sentWires.Keys.Where(x=>!cables.ContainsKey(x)).ToArray()){
+            Send(p,Op.Cable,w=>{w.Write(key);w.Write(false);});p.sentWires.Remove(key);
         }
     }
-    void CableBatch(MemoryStream ms){All(Op.Cable,w=>{w.Write(cableSeq);w.Write(ms.GetBuffer(),0,(int)ms.Length);},true);}
-    void ReceiveCables(BinaryReader r){
-        uint seq=r.ReadUInt32();
-        while(r.BaseStream.Position<r.BaseStream.Length){
-            int id=r.ReadInt32(),n=r.ReadByte();if(n<2||n>16)throw new InvalidDataException();
-            Vector2 a,b;var start=Endpoint(r,out a);var end=Endpoint(r,out b);
-            Color32 color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
-            float width=Wire.Number(r,5);int order=r.ReadInt32(),layer=r.ReadInt32();
-            var pts=new Vector2[n];for(int i=0;i<n;i++)pts[i]=ReadPos(r);
-            CableView c;
-            if(!cables.TryGetValue(id,out c)){
-                if(cables.Count>=512)continue;
-                if(!cableMaterial)cableMaterial=new Material(Shader.Find("Sprites/Default"));
-                c=new CableView();cables.Add(id,c);
-                c.line=new GameObject("PlayLink cable").AddComponent<LineRenderer>();c.line.sharedMaterial=cableMaterial;
-                c.line.useWorldSpace=true;c.line.numCapVertices=3;
-            }
-            if(!Wire.Newer(c.seq,seq))continue;
-            c.seq=seq;c.seen=Now;c.start=start;c.end=end;c.a=a;c.b=b;c.shape=pts;
-            c.line.positionCount=n;c.line.startWidth=c.line.endWidth=width;
-            c.line.sortingOrder=order;c.line.sortingLayerID=layer;c.line.startColor=c.line.endColor=color;
-        }
+    Rigidbody2D ResolveBody(int id,int i){
+        Item item;
+        if(!world.TryGetValue(id,out item)||i>=item.parts.Length || !item.parts[i].phys)return null;
+        return item.parts[i].rb;
     }
-    void DrawCables(){
-        foreach(var pair in cables.ToArray()){
-            var c=pair.Value;
-            if(!c.line || Now-c.seen>.52f){if(c.line)Destroy(c.line.gameObject);cables.Remove(pair.Key);continue;}
-            int n=c.shape.Length;
-            var da=c.start?(Vector2)c.start.TransformPoint(c.a)-c.shape[0]:Vector2.zero;
-            var db=c.end?(Vector2)c.end.TransformPoint(c.b)-c.shape[n-1]:Vector2.zero;
-            for(int i=0;i<n;i++)c.line.SetPosition(i,c.shape[i]+Vector2.Lerp(da,db,i/(n-1f)));
+    void ReceiveCables(BinaryReader r,Peer sender=null){
+        int key=r.ReadInt32();WireBehaviour prior;cables.TryGetValue(key,out prior);
+        if(!r.ReadBoolean()){
+            if(prior && (sender==null || sender.delete)){Destroy(prior);cables.Remove(key);}
+            return;
         }
+        int k=r.ReadByte();if(k>=tools.Length || (sender!=null && (key!=0 || cables.Count>=512)))return;
+        var a=ResolveBody(r.ReadInt32(),r.ReadByte());var anchor=ReadPos(r);
+        int target=r.ReadInt32();var b=ResolveBody(target,r.ReadByte());var end=ReadPos(r);
+        float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();
+        if(!a || (target!=0&&!b) || a==b || len<0)return;
+        if(sender!=null){
+            if(!a.GetComponent<PhysicalBehaviour>().Selectable || (b&&!b.GetComponent<PhysicalBehaviour>().Selectable))return;
+            if(!b && (k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
+            len=Vector2.Distance(a.transform.TransformPoint(anchor),b?(Vector2)b.transform.TransformPoint(end):end);
+        }
+        var c=prior?prior:BuildWire(k,a,b,anchor,end,len,collision);
+        if(!c)return;
+        if(sender!=null){cables[c.GetInstanceID()]=c;return;}
+        cables[key]=c;
+        float width=Wire.Number(r,1000);var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
+        c.WireWidth=Mathf.Clamp(width,.001f,100);c.WireColor=color;
+        if(c.lineRenderer){c.SetThickness(c.WireWidth);c.SetColor(color);}
+        var joint=c.untypedJoint;
+        joint.anchor=anchor;joint.connectedAnchor=end;
+        if(joint is DistanceJoint2D)((DistanceJoint2D)joint).distance=len;
+        if(joint is SpringJoint2D)((SpringJoint2D)joint).distance=len;
+    }
+    WireBehaviour BuildWire(int k,Rigidbody2D a,Rigidbody2D b,Vector2 start,Vector2 end,float length,bool collision){
+        var go=a.gameObject;var type=tools[k];
+        var tool=(ToolBehaviour)gameObject.AddComponent(type);
+        AnchoredJoint2D joint=null;WireBehaviour c=null;
+        try{
+            building=true;
+            if(tool is FixedWireTool)joint=go.AddComponent<FixedJoint2D>();
+            else if(tool is SpringJointWireTool)joint=go.AddComponent<SpringJoint2D>();
+            else joint=go.AddComponent<DistanceJoint2D>();
+            joint.autoConfigureConnectedAnchor=false;joint.connectedBody=b;
+            joint.anchor=start;joint.connectedAnchor=end;joint.enableCollision=collision;
+            var d=joint as DistanceJoint2D;var s=joint as SpringJoint2D;
+            if(d){d.autoConfigureDistance=false;d.distance=length;d.maxDistanceOnly=true;}
+            if(s){s.autoConfigureDistance=false;s.distance=length;}
+            var before=go.GetComponents<WireBehaviour>();
+            object[] args=tool is FixedWireTool?new object[]{joint,b?(Vector2)b.transform.TransformPoint(end):end}:new object[]{joint};
+            AccessTools.Method(type,"OnJointCreate").Invoke(tool,args);
+            c=go.GetComponents<WireBehaviour>().Except(before).FirstOrDefault();
+            if(c){c.untypedJoint=joint;kinds[joint]=k;}
+            return c;
+        }catch(Exception e){Trace("wire "+type.Name+" "+e);return null;}
+        finally{building=false;Destroy(tool);if(!c && joint)Destroy(joint);}
     }
 }
 }
+
+
+

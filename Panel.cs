@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Steamworks;
@@ -28,13 +28,13 @@ public sealed partial class Link {
                 if(Now-lastLine<6 && lines.Count>0)GUI.Box(new Rect(12,42,520,45),lines.Last());
             }
         }
-        if(!open){ContextGUI();return;}
+        if(!open)return;
         var old=GUI.matrix;
         float z=Mathf.Min(Screen.width/760f,Screen.height/555f,1.4f);
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-720*z)/2,(Screen.height-524*z)/2,0),Quaternion.identity,new Vector3(z,z,1));
         Box(0,0,720,524,new Color(.057f,.081f,.12f,.99f));
         Box(0,0,720,4,mint);
-        TextAt(24,15,280,"PLAYLINK   /   0.5",21,true);
+        TextAt(24,15,280,"PLAYLINK   /   0.6",21,true);
         TextAt(322,16,315,host?"Хост   ·   друзья Steam":Guest?"Гость   ·   Steam":"People Playground   /   "+GameInfo.Version,14,false);
         if(Btn(636,16,62,"F8   ×",false))open=false;
         string[] tabs={"Комната","Друзья","Чат","Диагностика"};
@@ -148,11 +148,3 @@ public sealed partial class Link {
     }
 }
 }
-
-
-
-
-
-
-
-
