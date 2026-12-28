@@ -30,7 +30,7 @@ public sealed partial class Link {
     static bool ClockInput(bool slow){
         if(!self || !self.Guest || self.applyingClock)return true;
         var p=self.peers[0];
-        if(p.ready && !self.open)self.Send(p,Op.Clock,w=>w.Write(slow));
+        if(p.ready && p.edit && !self.open)self.Send(p,Op.Clock,w=>w.Write(slow));
         return false;
     }
     void SendClockIfChanged(){

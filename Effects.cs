@@ -41,6 +41,7 @@ public sealed partial class Link {
         PublishTraces();
         if(Now<nextEffects)return;
         ++effectSerial;nextEffects=Now+.05f;
+        using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
             using(var ms=new MemoryStream())
@@ -85,12 +86,24 @@ public sealed partial class Link {
                 var packet=ms.ToArray();
                 if(e.previous!=null && e.repeat>Now && packet.SequenceEqual(e.previous))continue;
                 e.previous=packet;e.repeat=Now+1.2f;
-                All(Op.Effect,x=>{x.Write(effectSerial);x.Write(packet);},true);
+                if(batch.Length+packet.Length+18>Wire.MaxPacket){SendAnimations(batch);batch.SetLength(0);}
+                Wire.WriteRecord(output,packet);
             }
         }
+        SendAnimations(batch);
+        }
+    }
+    void SendAnimations(MemoryStream batch){
+        if(batch.Length>0)All(Op.Effect,x=>{x.Write(effectSerial);x.Write(batch.GetBuffer(),0,(int)batch.Length);},true);
     }
     void ReceiveEffects(BinaryReader r){
-        uint seq=r.ReadUInt32();Item item;
+        uint seq=r.ReadUInt32();
+        while(r.BaseStream.Position<r.BaseStream.Length){
+            using(var record=new BinaryReader(new MemoryStream(Wire.ReadRecord(r))))ReadAnimation(seq,record);
+        }
+    }
+    void ReadAnimation(uint seq,BinaryReader r){
+        Item item;
         if(!world.TryGetValue(r.ReadInt32(),out item)||!item.root||item.fx==null)return;
         var e=item.fx;if(!Wire.Newer(e.seq,seq))return;e.seq=seq;
         float jet=e.intensity=r.ReadByte()/255f;
@@ -163,4 +176,3 @@ public sealed partial class Link {
     }
 }
 }
-

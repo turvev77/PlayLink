@@ -28,16 +28,30 @@ public sealed partial class Link {
         foreach(var name in new[]{"OnSelect","OnHold","OnFixedHold","OnDeselect"})
             Patch(typeof(DragTool),name,"LocalOnly",Type.EmptyTypes);
         Patch(typeof(ToolControllerBehaviour),"HandleIndirectInteraction","LocalOnly",Type.EmptyTypes);
+        Patch(typeof(SelectionController),"UserDeleteSelection","DeleteSelection",Type.EmptyTypes);
         foreach(var name in new[]{"ActivateAction","FreezeAction","WeightlessAction","IgniteAction","DeleteAction"})
             Patch(typeof(ContextMenuBehaviour),name,"MenuAction",Type.EmptyTypes);
         foreach(var t in new[]{typeof(DistanceJointWireBehaviour),typeof(SpringCableBehaviour),typeof(FixedJointWireBehaviour)})
             Patch(t,"OnUserDelete","WireDelete",Type.EmptyTypes);
     }
+    static bool DeleteSelection(){
+        if(LocalOnly())return true;
+        var p=self.peers[0];var sent=new HashSet<int>();
+        foreach(var selected in SelectionController.Main.SelectedObjects.ToArray()){
+            int id,index;
+            if(!selected || !selected.rigidbody || !self.Address(selected.rigidbody,out id,out index) || !sent.Add(id))continue;
+            if(!p.edit || !p.delete){self.Log("Хост отключил удаление");return false;}
+            self.Send(p,Op.Action,w=>{w.Write((byte)Act.Delete);WritePos(w,selected.transform.position);w.Write(id);w.Write(0f);w.Write((byte)index);});
+        }
+        return false;
+    }
     static bool MenuAction(System.Reflection.MethodBase __originalMethod,ContextMenuBehaviour __instance){
         if(LocalOnly())return true;
         var p=self.peers[0];
+        if(!p.edit || (__originalMethod.Name=="DeleteAction" && !p.delete)){self.Log("Хост запретил это действие");__instance.Hide();return false;}
+        if(__originalMethod.Name=="DeleteAction"){DeleteSelection();__instance.Hide();return false;}
         foreach(var selected in SelectionController.Main.SelectedObjects.ToArray()){
-            if(!selected)continue;
+            if(!selected || !selected.rigidbody)continue;
             int id,index;
             if(!self.Address(selected.rigidbody,out id,out index))continue;
             Act a;
@@ -55,6 +69,7 @@ public sealed partial class Link {
     static bool WireDelete(WireBehaviour __instance){
         if(LocalOnly())return true;
         foreach(var pair in self.cables)if(pair.Value==__instance){
+            if(!self.peers[0].edit || !self.peers[0].delete){self.Log("Хост отключил удаление");return false;}
             self.Send(self.peers[0],Op.Cable,w=>{w.Write(pair.Key);w.Write(false);});return false;
         }
         return true;
@@ -72,7 +87,8 @@ public sealed partial class Link {
         if(self.host){self.kinds[__0]=kind;return true;}
         var data=self.EncodeJoint(0,kind,__0,null);
         __0.enabled=false;Destroy(__0);
-        if(data!=null)self.Send(self.peers[0],Op.Cable,w=>w.Write(data));
+        if(!self.peers[0].edit)self.Log("Хост отключил изменение сцены");
+        else if(data!=null)self.Send(self.peers[0],Op.Cable,w=>w.Write(data));
         return false;
     }
     byte[] EncodeJoint(int key,int kind,AnchoredJoint2D joint,WireBehaviour wire){
@@ -116,11 +132,11 @@ public sealed partial class Link {
             foreach(var p in peers)if(p.ready){
                 byte[] old;
                 if(p.sentWires.TryGetValue(key,out old)&&data.SequenceEqual(old))continue;
-                Send(p,Op.Cable,w=>w.Write(data));p.sentWires[key]=data;
+                if(Send(p,Op.Cable,w=>w.Write(data)))p.sentWires[key]=data;
             }
         }
         foreach(var p in peers)foreach(var key in p.sentWires.Keys.Where(x=>!cables.ContainsKey(x)).ToArray()){
-            Send(p,Op.Cable,w=>{w.Write(key);w.Write(false);});p.sentWires.Remove(key);
+            if(Send(p,Op.Cable,w=>{w.Write(key);w.Write(false);}))p.sentWires.Remove(key);
         }
     }
     Rigidbody2D ResolveBody(int id,int i){
@@ -139,10 +155,15 @@ public sealed partial class Link {
         int target=r.ReadInt32();var b=ResolveBody(target,r.ReadByte());var end=ReadPos(r);
         float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();
         if(!a || (target!=0&&!b) || a==b || len<0)return;
+        if(prior && (!prior.untypedJoint || prior.untypedJoint.attachedRigidbody!=a || prior.untypedJoint.connectedBody!=b || Kind(prior)!=k)){
+            Destroy(prior);cables.Remove(key);prior=null;
+        }
         if(sender!=null){
             if(!a.GetComponent<PhysicalBehaviour>().Selectable || (b&&!b.GetComponent<PhysicalBehaviour>().Selectable))return;
             if(!b && (k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
-            len=Vector2.Distance(a.transform.TransformPoint(anchor),b?(Vector2)b.transform.TransformPoint(end):end);
+            var pointA=(Vector2)a.transform.TransformPoint(anchor);var pointB=b?(Vector2)b.transform.TransformPoint(end):end;
+            if(!Valid(pointA)||!Valid(pointB)|| (a.ClosestPoint(pointA)-pointA).sqrMagnitude>1 || (b && (b.ClosestPoint(pointB)-pointB).sqrMagnitude>1))return;
+            len=Vector2.Distance(pointA,pointB);if(len>20000)return;
         }
         var c=prior?prior:BuildWire(k,a,b,anchor,end,len,collision);
         if(!c)return;
@@ -181,6 +202,3 @@ public sealed partial class Link {
     }
 }
 }
-
-
-

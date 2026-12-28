@@ -26,6 +26,7 @@ public sealed partial class Link {
                 for(int i=0;i<item.parts.Length;i++){
                     var b=item.parts[i];if(!b.rb)continue;
                     var l=b.limb;var p=b.phys;var machine=b.machine;
+                    int start=(int)ms.Position;
                     w.Write(item.id);w.Write((byte)i);Scale(w,item.root.transform);Scale(w,b.rb.transform);
                     w.Write(Safe(b.rb.gravityScale,1000));Unit(w,p?p.BurnProgress:0);
                     w.Write(Safe(b.rb.mass,1000000));w.Write(Safe(b.rb.drag,1000000));w.Write(Safe(b.rb.angularDrag,1000000));
@@ -45,6 +46,14 @@ public sealed partial class Link {
                         Unit(w,person?person.PainLevel:0);Unit(w,person?person.ShockLevel:0);
                         if(skin && skin.damagePoints!=null)PublishWounds(item.id,i,b,skin);
                     }
+                    int length=(int)ms.Position-start;
+                    var record=ms.GetBuffer();
+                    if(b.detailDue>Now && Wire.SameBytes(b.lastDetails,record,start,length)){
+                        ms.SetLength(start);continue;
+                    }
+                    if(b.lastDetails==null || b.lastDetails.Length!=length)b.lastDetails=new byte[length];
+                    Buffer.BlockCopy(record,start,b.lastDetails,0,length);
+                    b.detailDue=Now+1.25f+((item.id+i)%11)*.073f;
                     if(ms.Length>975){SendDetails(ms);ms.SetLength(0);}
                 }
             }
@@ -95,9 +104,18 @@ public sealed partial class Link {
     }
     static readonly System.Reflection.MethodInfo broken=HarmonyLib.AccessTools.Method(typeof(DamagableMachineryBehaviour),"SetAsBroken");
     void PublishWounds(int id,int i,Part b,SkinMaterialHandler skin){
-        int n=Math.Min(52,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length));
+        int n=Math.Max(0,Math.Min(52,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length)));
         if(n<=0 && !b.hadWounds)return;
         bool clear=n<=0;b.hadWounds=!clear;
+        bool changed=b.lastPoints==null || b.lastPoints.Length!=n;
+        if(changed){b.lastPoints=new Vector4[n];b.lastTimes=new float[n];}
+        for(int j=0;j<n;j++){
+            float stamp=skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?skin.damagePointTimeStamps[j]:0;
+            if(b.lastPoints[j]!=skin.damagePoints[j] || b.lastTimes[j]!=stamp)changed=true;
+            b.lastPoints[j]=skin.damagePoints[j];b.lastTimes[j]=stamp;
+        }
+        if(!changed && Now<b.woundDue)return;
+        b.woundDue=Now+1.4f+((id+i)%13)*.09f;
         All(Op.Wounds,w=>{
             w.Write(serialDetails);w.Write(id);w.Write((byte)i);w.Write((byte)Math.Max(n,0));
             for(int j=0;j<n;j++){

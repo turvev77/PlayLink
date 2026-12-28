@@ -1,0 +1,40 @@
+name: Publish PlayLink 0.7.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-070.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.7-PPG-1.28.81.zip
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/dist/$archive?ref=$GITHUB_SHA" > "$archive"
+          echo "027a80ac229f33ad6cc943bfe0f39e34a359cd409f923f0fbad654b42e657d85  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          gh release download v0.6.0 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo '4c1b27e4c31fb80840221f7878f90dca0fc0c4a6e98d96d0fbf5c4d8e3b8a69b  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+          Закройте игру и обновите мод у всех игроков. Протокол 7 несовместим с 0.6.
+
+          - Исправлена проверка версии комнаты Steam.
+          - Добавлена поддержка старых деталей в сохранениях и защита от повторной отправки построек.
+          - Снижено число пакетов анимаций, характеристик и ран. Добавлен повторный запрос мира при устойчивом расхождении количества объектов и проводов.
+          - В F8 видны разрешения гостя. Изменения прав немедленно применяются к захвату и удалению.
+
+          Пройдены 42 проверки протокола и локальный тест на 673 детали. Игра через интернет на двух ПК отдельно не проверялась.
+          END
+          gh release create v0.7.0 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.7.0 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip

@@ -19,6 +19,10 @@ public sealed partial class Link {
         public DamagableMachineryBehaviour machine;
         public DestroyableBehaviour destruct;
         public bool hadWounds,previousAlive;
+        public float detailDue,woundDue;
+        public byte[] lastDetails;
+        public Vector4[] lastPoints;
+        public float[] lastTimes;
         public float resend,lastHP,lastTemp,lastCharge;
         public bool lastFire;
     }
@@ -52,16 +56,16 @@ public sealed partial class Link {
         if(host)CatalogBehaviour.SpawnedGameObjects.Add(obj);
         return obj;
     }
-    SpawnableAsset Allowed(string name){
+    SpawnableAsset Allowed(string name,bool saved=false){
         var a=CatalogBehaviour.Main.GetSpawnable(name);
-        return a && a.VisibleInCatalog && !a.IsLocked && a.Prefab && a.name==name &&
+        return a && (a.VisibleInCatalog || saved) && !a.IsLocked && a.Prefab && a.name.Length<=160 &&
             CatalogBehaviour.Main.Catalog.Items.Contains(a)?a:null;
     }
     bool Spawn(string name,Vector2 pos,bool flip){
         var a=Allowed(name);
         if(!a || world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)return false;
         var obj=Make(a,pos,flip);
-        if(obj && !Track(obj,name,++serial)){CatalogBehaviour.SpawnedGameObjects.Remove(obj);Destroy(obj);return false;}return obj!=null;
+        if(obj && !Track(obj,a.name,++serial)){CatalogBehaviour.SpawnedGameObjects.Remove(obj);Destroy(obj);return false;}return obj!=null;
     }
     bool Track(GameObject obj,string name,int id){
         var bodies=obj.GetComponentsInChildren<Rigidbody2D>(true);
@@ -81,8 +85,9 @@ public sealed partial class Link {
         }
     }
     void ClearWorld(){
+        if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
-        pendingFrames.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
+        nextBlueprint=0;pendingFrames.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
@@ -92,7 +97,7 @@ public sealed partial class Link {
             if(world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)break;
             if(!o || tracked.Contains(o))continue;
             var si=o.GetComponents<SerialiseInstructions>().LastOrDefault(x=>x.OriginalSpawnableAsset);
-            if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name))
+            if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name,true))
                 Track(o,si.OriginalSpawnableAsset.name,++serial);
         }
     }
@@ -103,13 +108,13 @@ public sealed partial class Link {
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
     }
     void Sync(Peer p){
-        p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
-        foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts)b.resend=0;if(item.fx!=null)item.fx.repeat=0;}
+        Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset);
+        foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
     void Frames(){
-        ++frame;bool draggingWorld=peers.Any(x=>x.held);
+        ++frame;
         SendClockIfChanged();chunks.Clear();
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
@@ -119,7 +124,7 @@ public sealed partial class Link {
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
-                    if(!draggingWorld && b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
+                    if(b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
                         hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire)))continue;
                     b.resend=Now+.45f+((item.id+i)%15)*.023f;b.previousAlive=alive;
                     if(alive){b.pos=rb.position;b.angle=rb.rotation;b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;}
@@ -152,10 +157,10 @@ public sealed partial class Link {
         if(op==Op.Create){
             int id=r.ReadInt32();string name=Wire.Str(r,160);Vector2 pos=ReadPos(r);bool flip=r.ReadBoolean();
             if(world.ContainsKey(id)||world.Count>=Wire.MaxObjects)return;
-            var a=Allowed(name);
+            var a=Allowed(name,true);
             if(!a){status="Недоступно · "+name;Trace(status);Log(status);return;}
             var obj=Make(a,pos,flip);
-            if(obj && !Track(obj,name,id))Destroy(obj);
+            if(obj && !Track(obj,a.name,id))Destroy(obj);
             return;
         }
         if(op!=Op.Frame)return;
@@ -202,6 +207,7 @@ public sealed partial class Link {
         turnInput=0;
         if(drag && (!Input.GetMouseButton(0)||open)){drag=false;ActionPacket(p,Act.Drop,pos);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
+        if(!p.edit)return;
         if(!drag && !(CurrentTool() is DragTool))return;
         if(drag){
             float direction=(InputSystem.Held("left") || Input.GetKey(KeyCode.LeftArrow)?1:0)-(InputSystem.Held("right") || Input.GetKey(KeyCode.RightArrow)?1:0);
@@ -219,7 +225,7 @@ public sealed partial class Link {
         if(a==Act.Drop){Release(p);return;}
         int requested=r.BaseStream.Position<r.BaseStream.Length?r.ReadInt32():0;
         float value=requested!=0?Wire.Number(r,1000000):0;
-        if(!p.edit)return;
+        if(!p.edit || a>Act.Repair)return;
         Part picked=null;Item target=null;float best=0.25f*0.25f;
         foreach(var item in world.Values)foreach(var part in item.parts){
             if(!part.rb || !part.phys || !part.phys.Selectable || !part.rb.gameObject.activeInHierarchy)continue;
@@ -242,7 +248,7 @@ public sealed partial class Link {
             case Act.Heat:picked.phys.Temperature=Mathf.Clamp(value,-273.15f,1000000);picked.resend=0;break;
             case Act.Repair:if(picked.machine && picked.machine.CanRepair)picked.machine.Repair();break;
             case Act.Use:picked.phys.ForceSendUse();break;
-            case Act.Delete:if(p.delete){CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
+            case Act.Delete:if(p.delete && picked.phys.Deletable){target.root.SendMessage("OnUserDelete",SendMessageOptions.DontRequireReceiver);CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
             case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
             case Act.RotateL:body.rotation+=15;break;
             case Act.RotateR:body.rotation-=15;break;

@@ -1,4 +1,4 @@
-﻿// Compile this file together with src/Wire.cs using the .NET Framework C# compiler.
+// Compile this file together with src/Wire.cs using the .NET Framework C# compiler.
 using System;
 using System.IO;
 using PlayLink;
@@ -27,6 +27,29 @@ class ProtocolTests {
         Reject(()=>Wire.Number(Reader(BitConverter.GetBytes(20000f))));
         for(int i=0;i<12;i++)Reject(()=>{long k;Wire.Header(Reader(new ArraySegment<byte>(bytes,0,i).ToArray()),out k);});
         bytes[2]++;Reject(()=>{long k;Wire.Header(Reader(bytes),out k);});
+        Check(Wire.LobbyVersion==Wire.Version.ToString());
+        Check(!Wire.Newer(1,uint.MaxValue));
+        Check(Wire.Newer(0,1));
+        var exact=Wire.Pack(Op.Effect,42,w=>{w.Write(123u);Wire.WriteRecord(w,new byte[Wire.MaxPacket-18]);});
+        Check(exact.Length==Wire.MaxPacket);
+        var rr=Reader(exact);Check(Wire.Header(rr,out key)==Op.Effect && key==42);
+        Check(rr.ReadUInt32()==123u && Wire.ReadRecord(rr).Length==Wire.MaxPacket-18);
+        Reject(()=>Wire.ReadRecord(Reader(new byte[]{0,0})));
+        Reject(()=>Wire.ReadRecord(Reader(new byte[]{2,0,1})));
+        Reject(()=>Wire.Pack(Op.Effect,42,w=>Wire.WriteRecord(w,new byte[Wire.MaxPacket-17])));
+        var group=Wire.Pack(Op.Effect,4,w=>{Wire.WriteRecord(w,new byte[]{4,5});Wire.WriteRecord(w,new byte[]{8,9,10});});
+        var g=Reader(group);Wire.Header(g,out key);
+        Check(Wire.ReadRecord(g).SequenceEqual(new byte[]{4,5}));
+        Check(Wire.ReadRecord(g).SequenceEqual(new byte[]{8,9,10}));
+        Check(g.BaseStream.Position==g.BaseStream.Length);
+        Reject(()=>Wire.Header(Reader(Wire.Pack((Op)255,1)),out key));
+        Reject(()=>Wire.Str(Reader(new byte[]{3,65,66,67}),2));
+        var content=new byte[]{3,4,5};
+        Check(Wire.SameBytes(content,new byte[]{2,3,4,5,6},1,3));
+        Check(!Wire.SameBytes(content,new byte[]{3,4,7},0,3));
+        Check(!Wire.SameBytes(content,new byte[]{3,4},0,3));
+        Check(!Wire.SameBytes(null,new byte[]{3,4},0,2));
+        Check(!Wire.SameBytes(content,new byte[]{3,4,5},-1,3));
         Console.WriteLine("Passed: "+checks);
     }
 }

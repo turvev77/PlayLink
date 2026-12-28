@@ -34,7 +34,7 @@ public sealed partial class Link {
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-720*z)/2,(Screen.height-524*z)/2,0),Quaternion.identity,new Vector3(z,z,1));
         Box(0,0,720,524,new Color(.057f,.081f,.12f,.99f));
         Box(0,0,720,4,mint);
-        TextAt(24,15,280,"PLAYLINK   /   0.6",21,true);
+        TextAt(24,15,280,"PLAYLINK   /   0.7",21,true);
         TextAt(322,16,315,host?"Хост   ·   друзья Steam":Guest?"Гость   ·   Steam":"People Playground   /   "+GameInfo.Version,14,false);
         if(Btn(636,16,62,"F8   ×",false))open=false;
         string[] tabs={"Комната","Друзья","Чат","Диагностика"};
@@ -89,9 +89,9 @@ public sealed partial class Link {
             TextAt(24,y,220,(p.ready?"●  ":"…  ")+p.name,15,true);
             TextAt(246,y,85,p.rtt+" мс",13,false);
             if(host){
-                if(Btn(330,y,100,"Действия",p.edit))p.edit=!p.edit;
-                if(Btn(438,y,80,"Спавн",p.spawn))p.spawn=!p.spawn;
-                if(Btn(526,y,108,"Удаление",p.delete && p.edit))p.delete=!p.delete;
+                if(Btn(330,y,100,"Действия",p.edit)){p.edit=!p.edit;Permissions(p);}
+                if(Btn(438,y,80,"Спавн",p.spawn)){p.spawn=!p.spawn;Permissions(p);}
+                if(Btn(526,y,108,"Удаление",p.delete && p.edit)){p.delete=!p.delete;Permissions(p);}
                 if(Btn(642,y,54,"×",false)){excluded.Add(p.id);Remove(p,"Игрок отключён");}
             }
             y+=48;
@@ -100,6 +100,8 @@ public sealed partial class Link {
             if(Btn(24,395,260,"Пригласить через Steam",true) && room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);
             if(Btn(295,395,190,"Список друзей",false)){Refresh();tab=1;}
         }else{
+            var guest=peers[0];
+            TextAt(24,320,670,guest.ready?("Действия "+(guest.edit?"✓":"–")+"     Спавн "+(guest.spawn?"✓":"–")+"     Удаление "+(guest.edit&&guest.delete?"✓":"–")):"Ожидание хоста…",15,false);
             if(Btn(24,395,205,"Обновить мир",true) && peers[0].ready)Send(peers[0],Op.Sync);
         }
     }

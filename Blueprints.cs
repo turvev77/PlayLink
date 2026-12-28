@@ -28,9 +28,16 @@ public sealed partial class Link {
         if(__0!=null && self.peers[0].ready && !self.open)self.SendBuild(__0,__1);
         return false;
     }
+    float nextBlueprint;
     void SendBuild(Contraption save,bool flip){
+        if(!peers[0].spawn){Log("Хост отключил создание объектов");return;}
+        if(Now<nextBlueprint)return;
         var states=save.ObjectStates;
         if(states==null || states.Length<1 || states.Length>Wire.MaxObjects){Log("Постройка пустая или больше 1024 объектов");return;}
+        if(states.Any(x=>string.IsNullOrEmpty(x.SpawnableAssetName) || x.SpawnableAssetName.Length>160 || System.Text.Encoding.UTF8.GetByteCount(x.SpawnableAssetName)>200)){
+            Log("Неподдерживаемое название предмета");return;
+        }
+        nextBlueprint=Now+2.1f;
         string hash=Digest(CatalogBehaviour.Main.SelectedContraptionMetaData);
         Vector2 pos=scene.MousePosition;
         for(int i=0;i<states.Length;){
@@ -39,7 +46,6 @@ public sealed partial class Link {
             using(var w=new BinaryWriter(ms)){
                 while(i<states.Length && ms.Length<700){
                     var state=states[i++];var t=state.Root;
-                    if(state.SpawnableAssetName==null || System.Text.Encoding.UTF8.GetByteCount(state.SpawnableAssetName)>200){Log("Неподдерживаемый предмет");return;}
                     w.Write(state.SpawnableAssetName);WritePos(w,t.RelativePosition);WritePos(w,t.LocalScale);w.Write(t.RelativeRotation);
                 }
                 Send(peers[0],Op.Blueprint,x=>{
@@ -79,7 +85,9 @@ public sealed partial class Link {
         if(world.Count+b.total>Wire.MaxObjects)return "Лимит объектов";
         int bodies=count;
         foreach(var piece in b.pieces){
-            var a=Allowed(piece.name);if(!a)return "Недоступен предмет "+Wire.Clean(piece.name,60);
+            var delta=piece.pos;if(b.flip)delta.x=-delta.x;
+            if(!Valid(delta+b.pos) || piece.size.x==0 || piece.size.y==0)return "Некорректное положение или размер детали";
+            var a=Allowed(piece.name,true);if(!a)return "Недоступен предмет "+Wire.Clean(piece.name,60);
             int n=a.Prefab.GetComponentsInChildren<Rigidbody2D>(true).Length;
             if(n==0 || n>64 || (bodies+=n)>Wire.MaxBodies)return "Постройка превышает лимит физических тел";
         }
@@ -95,12 +103,12 @@ public sealed partial class Link {
         }
         foreach(var part in b.pieces){
             var pos=part.pos;if(b.flip)pos.x=-pos.x;
-            var obj=Make(Allowed(part.name),pos+b.pos,false);
+            var asset=Allowed(part.name,true);var obj=Make(asset,pos+b.pos,false);
             if(!obj)continue;
             var size=part.size;if(b.flip)size.x=-size.x;
             Resize(obj.transform,size);
             obj.transform.rotation=Quaternion.Euler(0,0,b.flip?-part.rotation:part.rotation);
-            Track(obj,part.name,++serial);
+            Track(obj,asset.name,++serial);
         }
         return "На хосте нет копии сохранения. Размещены детали без связей.";
     }
