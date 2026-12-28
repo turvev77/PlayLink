@@ -15,7 +15,7 @@ public sealed partial class Link {
     static void Blast(ExplosionCreator.ExplosionParameters __0){
         if(__0.CreateParticlesAndSound)Burst((byte)Mathf.Clamp((int)__0.EffectSize,0,2),__0.Position,Vector2.zero);
     }
-    static void Pulse(Vector3 __0,bool __3){Burst((byte)(__3?2:0),__0,Vector2.zero);}
+    static void Pulse(Vector3 __0,bool __3){if(__3)Burst(0,__0,Vector2.zero);}
     readonly System.Collections.Generic.List<LineRenderer> traces=new System.Collections.Generic.List<LineRenderer>();
     static void RecordTracer(LineRenderer __result){
         if(self && self.host && __result && self.traces.Count<64)self.traces.Add(__result);
@@ -39,8 +39,9 @@ public sealed partial class Link {
     static void Burst(byte kind,Vector2 pos,Vector2 end,int id=0,int index=0,float size=0){
         if(!self || !self.host || !Valid(pos) || !Valid(end))return;
         if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.explosions=self.impacts=0;}
-        if(kind<3?++self.explosions>6:++self.impacts>14)return;
-        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},kind>=3);}
+        if(kind==3 || kind==4){if(++self.impacts>14)return;}
+        else if(++self.explosions>32)return;
+        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},kind==3 || kind==4);}
         catch(Exception e){self.Trace("fx "+e.Message);}
     }
     void RenderBurst(BinaryReader r){
@@ -51,7 +52,22 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
-        if(kind==4){
+        if(kind==5 || kind==6 || kind==7){
+            Item item;if(!world.TryGetValue(id,out item))return;
+            if(kind==6){
+                var gun=item.gun;if(!gun)return;
+                if(gun.MuzzleFlashEffectOverride){
+                    var effect=Instantiate(gun.MuzzleFlashEffectOverride,pos,Quaternion.identity);
+                    effect.transform.right=end;
+                }else{
+                    var flash=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"flash").GetValue(gun) as ParticleSystem;
+                    if(flash)flash.Play(true);
+                }
+            }else if(item.bomb){
+                var prefab=kind==7?item.bomb.UnderwaterVFXOverride:item.bomb.VFXOverride;
+                if(prefab)Instantiate(prefab,pos,Quaternion.identity);
+            }
+        }else if(kind==4){
             var body=ResolveBody(id,index);
             if(body)HarmonyLib.AccessTools.Method(typeof(PhysicalBehaviour),"CreateImpactEffect",new[]{typeof(Vector2),typeof(Vector2),typeof(float)})
                 .Invoke(body.GetComponent<PhysicalBehaviour>(),new object[]{pos,end,size});

@@ -40,13 +40,14 @@ public sealed partial class Link {
     void PublishEffects(){
         PublishTraces();
         if(Now<nextEffects)return;
-        ++effectSerial;nextEffects=Now+.05f;
+        PublishDevices();++effectSerial;nextEffects=Now+.05f;
         using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
             using(var ms=new MemoryStream())
             using(var w=new BinaryWriter(ms)){
                 w.Write(item.id);
+                foreach(var d in item.devices)if(d.kind==6)Unit(w,d.target?d.Progress():0);
                 Unit(w,e.jet && e.jet.PlasmaJet?e.jet.PlasmaJet.color.a:0);
                 w.Write((byte)e.sprites.Length);
                 foreach(var s in e.sprites){
@@ -106,6 +107,10 @@ public sealed partial class Link {
         Item item;
         if(!world.TryGetValue(r.ReadInt32(),out item)||!item.root||item.fx==null)return;
         var e=item.fx;if(!Wire.Newer(e.seq,seq))return;e.seq=seq;
+        foreach(var d in item.devices)if(d.kind==6){
+            d.progress=r.ReadByte()/255f;
+            if(!d.pending && d.value==1)d.UpdateFlame(d.progress);
+        }
         float jet=e.intensity=r.ReadByte()/255f;
         if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(jet);
         if(r.ReadByte()!=e.sprites.Length)return;
@@ -166,6 +171,7 @@ public sealed partial class Link {
     }
     void RefreshAnimations(){
         foreach(var item in world.Values){
+            foreach(var d in item.devices)if(d.pending && Time.frameCount>d.received)d.Apply();
             var e=item.fx;if(e==null || e.seq==0)continue;
             if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(e.intensity);
             for(int i=0;i<e.rotors.Length;i++){

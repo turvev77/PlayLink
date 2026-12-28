@@ -59,26 +59,42 @@ public sealed partial class Link {
             if(scene.SlowMotion!=slow)scene.ToggleSlowmotion();
         }finally{applyingClock=false;}
     }
+    float rotationRamp;
     void Release(Peer p){
-        if(p.spring){p.spring.enabled=false;Destroy(p.spring);}
-        p.spring=null;p.held=null;p.turn=0;
+        if(p.grip)p.grip.enabled=false;
+        if(p.hand)Destroy(p.hand.gameObject);
+        p.hand=null;p.grip=null;p.held=null;p.turn=0;p.holdingAngle=false;
     }
     void BeginGrab(Peer p,Vector2 pos){
-        var s=p.spring=p.held.gameObject.AddComponent<TargetJoint2D>();
-        s.autoConfigureTarget=false;s.anchor=p.held.transform.InverseTransformPoint(pos);
-        s.target=pos;s.maxForce=Mathf.Clamp(p.held.mass*500,50,1e8f);
-        s.frequency=6;s.dampingRatio=.85f;
+        var h=p.hand=new GameObject("PlayLink Drag").AddComponent<Rigidbody2D>();
+        h.position=pos;h.transform.position=pos;h.gravityScale=0;h.freezeRotation=true;
+        h.mass=Mathf.Max(.0001f,p.held.mass*10);h.drag=150;h.angularDrag=150;
+        var j=p.grip=h.gameObject.AddComponent<HingeJoint2D>();
+        j.autoConfigureConnectedAnchor=false;j.anchor=Vector2.zero;j.useMotor=false;
+        j.connectedBody=p.held;j.connectedAnchor=p.held.transform.InverseTransformPoint(pos);
+    }
+    void FixedUpdate(){
+        if(!host || !scene || scene.Paused)return;
+        foreach(var p in peers){
+            if(!p.hand || !p.grip || !p.held || !p.edit || Now-p.lastPointer>.65f)continue;
+            if((p.pointer-p.hand.position).sqrMagnitude<1)p.hand.velocity*=.9f;
+            if(p.turn!=0)p.holdingAngle=true;
+            if(p.holdingAngle){
+                var motor=p.grip.motor;motor.maxMotorTorque=1000;motor.motorSpeed=p.turn;
+                p.grip.motor=motor;p.grip.useMotor=true;
+            }
+        }
     }
     void MoveGrabs(){
         foreach(var p in peers){
-            if(!p.held || !p.spring || !p.edit || Now-p.lastPointer>.65f){Release(p);continue;}
+            if(!p.held || !p.hand || !p.grip || !p.edit || Now-p.lastPointer>.65f){Release(p);continue;}
             var rb=p.held;
-            p.spring.target=CursorAt(p);
             if(!scene.Paused && rb.bodyType==RigidbodyType2D.Dynamic){
-                if(p.turn!=0)rb.angularVelocity=p.turn;
+                p.hand.AddForce((p.pointer-p.hand.position)*(Time.deltaTime*60*1950*p.hand.mass));
                 continue;
             }
-            Vector2 pivot=rb.transform.TransformPoint(p.spring.anchor);
+            Vector2 pivot=rb.transform.TransformPoint(p.grip.connectedAnchor);
+            p.hand.position=p.pointer;p.hand.velocity=Vector2.zero;
             float angle=p.turn*Time.unscaledDeltaTime;
             if(angle==0 && p.pointer==pivot)continue;
             var group=new HashSet<Rigidbody2D>{rb};

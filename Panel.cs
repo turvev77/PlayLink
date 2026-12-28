@@ -205,7 +205,7 @@ public sealed partial class Link {
             Round(new Rect(26,470,708,1),rule);
             Round(new Rect(34,497,7,7),SteamClient.IsValid && SteamClient.IsLoggedOn?new Color(.58f,.91f,.74f):muted,4);
             Label(new Rect(52,480,505,40),!SteamClient.IsValid || !SteamClient.IsLoggedOn?"Steam недоступен":!Active && status.StartsWith("Steam")?"Steam":status,13,muted);
-            Label(new Rect(561,480,164,40),"0.1.9   /   ALPHA",12,muted,true,TextAnchor.MiddleRight);
+            Label(new Rect(561,480,164,40),"0.1.10   /   ALPHA",12,muted,true,TextAnchor.MiddleRight);
         }finally{GUI.matrix=old;GUI.color=oldColor;}
     }
     void Session(){

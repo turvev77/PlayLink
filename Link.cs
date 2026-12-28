@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.9")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.10")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -22,7 +22,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public long txBytes,rxBytes;public int drops,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
-        public Rigidbody2D held;public TargetJoint2D spring;public float turn,clockAt,nextGreeting;public int missingChecks;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
+        public Rigidbody2D held;public HingeJoint2D grip;public Rigidbody2D hand;public bool holdingAngle;public float turn,clockAt,nextGreeting;public int missingChecks;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
     }
     readonly List<Peer> peers=new List<Peer>();
     static Link self;
@@ -30,7 +30,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.1.9";
+    string status="Steam  •  PlayLink 0.1.10";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -46,7 +46,7 @@ public sealed partial class Link : BaseUnityPlugin {
             SteamFriends.OnGameRichPresenceJoinRequested+=RichJoin;
             Patch(typeof(Global),"TogglePaused","PauseInput",Type.EmptyTypes);
             Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
-            PatchVanilla();PatchEffects();
+            PatchVanilla();PatchEffects();PatchDevices();
             installed=true;
             Logger.LogInfo("PlayLink ready. F8 / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
@@ -197,20 +197,20 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.9 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.10 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
             if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)All(Op.Heart,w=>{w.Write(world.Count);w.Write(cables.Count);});else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
-                cursorTick=Now+0.032f; ++cursorSeq;
+                cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
                 if(!Valid(v))v=Vector2.zero;
                 All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);},true);
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
-                if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:.039f);Frames();}
+                if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f);Frames();}
                 PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();open=true;status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
@@ -284,7 +284,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 p.origin=p.cursorSeq==0 || Now-p.lastPointer>0.5f?next:CursorAt(p);
                 p.blendTime=Mathf.Clamp(Now-p.lastPointer,0.018f,0.062f);
                 p.cursorSeq=seq;p.pointer=next;p.lastPointer=Now;
-                bool down=r.ReadBoolean();p.turn=Wire.Number(r,540);
+                bool down=r.ReadBoolean();p.turn=Wire.Number(r,10000);
                 if(!down && host && p.held && Now-p.nextRelease>0)Release(p);
                 return;
             case Op.Chat:

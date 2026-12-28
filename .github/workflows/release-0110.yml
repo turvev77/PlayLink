@@ -1,0 +1,35 @@
+name: Publish PlayLink 0.1.10
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0110.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.1.10-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/a2b290fb68580b0dcd55e4b1d1f73077a8a45ed3" --jq .content | base64 --decode > "$archive"
+          echo "2bd1f8875242af1df278b51d08f208273a4b78b45972d5f141ea5a2e9cb2dd39  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          gh release download v0.1.9 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo 'e21c3572d67362aab06208a66be290f8d140983a37051bf448bdaca118a14034  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+          Изменены захват и торможение вращения у гостя. Исправлен вызов активации по F, передача индикатора ротора, пламени двигателей и случайного варианта спрайта. Пистолет передаёт вспышку без лишнего взрыва. Для бомб с VFXOverride используется эффект самой игры.
+
+          Протокол 9. Всем участникам нужно закрыть игру и обновиться. Проверено на локальном воспроизведении пакетов в 1.28.81. Сеанс на двух ПК через Steam ещё не проверен.
+          END
+          gh release create v0.1.10 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.1.10 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip

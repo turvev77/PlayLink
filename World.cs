@@ -31,6 +31,11 @@ public sealed partial class Link {
         public GameObject root;
         public string asset;
         public Part[] parts;public Effects fx;
+        public Device[] devices;
+        public ExplosiveBehaviour bomb;
+        public UnityEngine.Events.UnityAction blast;
+        public FirearmBehaviour gun;
+        public UnityEngine.Events.UnityAction shot;
     }
     readonly Dictionary<int,Item> world=new Dictionary<int,Item>();
     readonly HashSet<GameObject> tracked=new HashSet<GameObject>();
@@ -72,13 +77,13 @@ public sealed partial class Link {
         if(bodies.Length==0 || bodies.Length>64 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
-        world.Add(id,item);tracked.Add(obj);count+=bodies.Length;
+        world.Add(id,item);BindDevices(item);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
         else foreach(var b in bodies){b.bodyType=RigidbodyType2D.Kinematic;b.simulated=true;}
         return true;
     }
     void Forget(Item item){
-        tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
+        DetachDevices(item);tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
         if(!host){
             foreach(var part in item.parts)if(part.rb && (!item.root || !part.rb.transform.IsChildOf(item.root.transform)))Destroy(part.rb.gameObject);
             if(item.root)Destroy(item.root);
@@ -109,7 +114,7 @@ public sealed partial class Link {
     }
     void Sync(Peer p){
         Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
-        foreach(var item in world.Values){Describe(p,item);foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.repeat=0;}
+        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
@@ -149,6 +154,7 @@ public sealed partial class Link {
     }
     void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Device){ReceiveDevice(r);return;}
         Item item;
         if(op==Op.Burst){RenderBurst(r);return;}
         if(op==Op.Effect){ReceiveEffects(r);return;}
@@ -209,7 +215,7 @@ public sealed partial class Link {
     }
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
-        turnInput=0;
+        float previousTurn=turnInput;turnInput=0;
         if(drag && (!Input.GetMouseButton(0)||open || !Valid(pos) || !(CurrentTool() is DragTool))){drag=false;ActionPacket(p,Act.Drop,Vector2.zero);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
         if(!p.edit)return;
@@ -217,7 +223,12 @@ public sealed partial class Link {
         if(!drag && !(CurrentTool() is DragTool))return;
         if(drag){
             float direction=(InputSystem.Held("left") || Input.GetKey(KeyCode.LeftArrow)?1:0)-(InputSystem.Held("right") || Input.GetKey(KeyCode.RightArrow)?1:0);
-            turnInput=direction*(InputSystem.Held("fast")?450:135);
+            if(direction!=0){
+                if(previousTurn*direction<=0)rotationRamp=1;
+                rotationRamp+=15*Time.unscaledDeltaTime;
+                turnInput=direction*Mathf.Min(10000,rotationRamp*(InputSystem.Held("fast")?100:25));
+            }
+            if(previousTurn*turnInput<=0 && previousTurn!=turnInput)cursorTick=0;
         }
         if(Input.GetMouseButtonDown(0)){drag=true;ActionPacket(p,Act.Grab,pos);}
         if(Input.GetKeyDown(KeyCode.F))ActionPacket(p,Act.Use,pos);
@@ -226,6 +237,13 @@ public sealed partial class Link {
         if(Input.GetKeyDown(KeyCode.Period))ActionPacket(p,Act.RotateR,pos);
     }
     void ActionPacket(Peer p,Act a,Vector2 pos){Send(p,Op.Action,w=>{w.Write((byte)a);WritePos(w,pos);});}
+    // DragTool uses the direct channel. ForceSendUse would also trigger reverse and auxiliary channels.
+    void UseOnce(PhysicalBehaviour body){
+        var go=body.gameObject;
+        var activation=new ActivationPropagation(true,0,go){Target=go};
+        Utils.Activations.SendOnce(activation,body);
+        go.BroadcastMessage("Use",activation,SendMessageOptions.DontRequireReceiver);
+    }
     void Apply(Peer p,BinaryReader r){
         Act a=(Act)r.ReadByte();var pos=ReadPos(r);
         if(a==Act.Drop){Release(p);return;}
@@ -245,7 +263,7 @@ public sealed partial class Link {
         if(picked==null || !picked.rb || !picked.phys || peers.Any(q=>q!=p && q.held==picked.rb))return;
         var body=picked.rb;
         switch(a){
-            case Act.Grab:Release(p);p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
+            case Act.Grab:Release(p);if(body.GetComponentInChildren<Undraggable>())return;p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
                 BeginGrab(p,pos);
                 break;
             case Act.Ignite:picked.phys.Ignite(false);break;
@@ -253,7 +271,7 @@ public sealed partial class Link {
             case Act.Weight:if(picked.phys.IsWeightless)picked.phys.MakeWeightful();else picked.phys.MakeWeightless();break;
             case Act.Heat:picked.phys.Temperature=Mathf.Clamp(value,-273.15f,1000000);picked.resend=0;break;
             case Act.Repair:if(picked.machine && picked.machine.CanRepair)picked.machine.Repair();break;
-            case Act.Use:picked.phys.ForceSendUse();break;
+            case Act.Use:UseOnce(picked.phys);break;
             case Act.Delete:if(p.delete && picked.phys.Deletable){target.root.SendMessage("OnUserDelete",SendMessageOptions.DontRequireReceiver);CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
             case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
             case Act.RotateL:body.rotation+=15;break;
