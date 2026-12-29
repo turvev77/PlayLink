@@ -47,7 +47,8 @@ public sealed partial class Link {
             NotificationControllerBehaviour.Show(markup);
             StartCoroutine(KeepCase(markup));
         }
-        if(incoming && UISoundBehaviour.Main)UISoundBehaviour.Main.Up();
+        var ui=UISoundBehaviour.Main;
+        if(incoming && ui && ui.AudioSource && ui.UpClip)ui.AudioSource.PlayOneShot(ui.UpClip,2.5f);
     }
     System.Collections.IEnumerator KeepCase(string markup){
         var area=FindObjectOfType<NotificationControllerBehaviour>();

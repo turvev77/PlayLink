@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEngine;
 namespace PPGO {
 public sealed partial class Link {
-    static readonly string[] flights={"BlasterBolt","LaserCannonBolt Variant","Machine BlasterBolt Variant","Rifle Blaster Bolt Variant","BigBlaserBolt Variant","AcceleratorBolt","ion bolt","Stunbolt","LaunchedRocket","Archelix bolt poolable"};
+    static readonly string[] flights={"BlasterBolt","LaserCannonBolt Variant","Machine BlasterBolt Variant","Rifle Blaster Bolt Variant","BigBlaserBolt Variant","AcceleratorBolt","ion bolt","Stunbolt","LaunchedRocket","Archelix bolt poolable","Launched bazooka round"};
     bool flightsLoaded;
     readonly GameObject[] flightAssets=new GameObject[flights.Length];
     sealed class Flight{

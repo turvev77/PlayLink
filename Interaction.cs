@@ -44,15 +44,23 @@ public sealed partial class Link {
         if(p.ready && p.edit && !self.open)self.Send(p,Op.Clock,w=>w.Write(slow));
         return false;
     }
+    float lastAmbient;
     void SendClockIfChanged(){
-        if(clockNext<=Now || lastPause!=scene.Paused || lastSlow!=scene.SlowMotion)BroadcastClock();
+        if(clockNext<=Now || lastPause!=scene.Paused || lastSlow!=scene.SlowMotion || lastAmbient!=PhysicalBehaviour.AmbientTemperature)BroadcastClock();
     }
     void BroadcastClock(){
         lastPause=scene.Paused;lastSlow=scene.SlowMotion;clockNext=Now+1;
-        All(Op.Time,w=>{w.Write(lastPause);w.Write(lastSlow);});
+        lastAmbient=PhysicalBehaviour.AmbientTemperature;
+        All(Op.Time,w=>{w.Write(lastPause);w.Write(lastSlow);w.Write(Safe(lastAmbient,1000000));});
     }
     void ReadClock(BinaryReader r){
         bool pause=r.ReadBoolean(),slow=r.ReadBoolean();
+        float temperature=Wire.Number(r,1000000);
+        var map=MapConfig.Instance;
+        if(map && map.Settings!=null && (map.Settings.Ambient_temperature!=temperature || PhysicalBehaviour.AmbientTemperature!=temperature)){
+            map.Settings.Ambient_temperature=temperature;
+            map.ApplySettings(map.Settings);
+        }
         applyingClock=true;
         try{
             if(scene.Paused!=pause)scene.TogglePaused();
@@ -115,4 +123,3 @@ public sealed partial class Link {
     }
 }
 }
-

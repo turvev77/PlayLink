@@ -57,7 +57,12 @@ public sealed partial class Link {
             }else if(ins.opcode==OpCodes.Call && method!=null && method.Name=="Instantiate" &&
                 method.DeclaringType==typeof(UnityEngine.Object) && method.ReturnType==typeof(GameObject)){
                 var args=method.GetParameters().Select(x=>x.ParameterType).ToArray();
-                if(args.SequenceEqual(new[]{typeof(GameObject),typeof(Vector3),typeof(Quaternion)}))ins.operand=AccessTools.Method(typeof(Link),"SpawnVisual");
+                if(args.SequenceEqual(new[]{typeof(GameObject),typeof(Vector3),typeof(Quaternion)})){
+                    if(__originalMethod.DeclaringType==typeof(RocketLauncherBehaviour)){
+                        yield return new CodeInstruction(OpCodes.Ldarg_0);
+                        ins.operand=AccessTools.Method(typeof(Link),"SpawnRocket");
+                    }else ins.operand=AccessTools.Method(typeof(Link),"SpawnVisual");
+                }
                 else if(args.SequenceEqual(new[]{typeof(GameObject),typeof(Vector3),typeof(Quaternion),typeof(Transform)}))ins.operand=AccessTools.Method(typeof(Link),"SpawnChildVisual");
             }
             yield return ins;
@@ -70,6 +75,15 @@ public sealed partial class Link {
         if(!self.audioOwners.TryGetValue(gun.transform.root.gameObject,out item))return;
         int slot=Array.IndexOf(item.guns,gun);
         if(slot>=0)Burst(15,emission.position,emission.velocity,item.id,slot,emission.rotation);
+    }
+    static GameObject SpawnRocket(GameObject prefab,Vector3 position,Quaternion rotation,RocketLauncherBehaviour launcher){
+        var go=Instantiate(prefab,position,rotation);
+        // Vanilla aligns the rocket only after Instantiate. Include that direction in the first packet.
+        if(self && self.host && go){
+            go.transform.right=launcher.BarrelDirection;
+            self.StartFlight(prefab,go);
+        }
+        return go;
     }
     static GameObject SpawnVisual(GameObject prefab,Vector3 position,Quaternion rotation){
         var go=Instantiate(prefab,position,rotation);ObserveVisual(prefab,go);return go;

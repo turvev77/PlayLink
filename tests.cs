@@ -17,7 +17,7 @@ class ProtocolTests {
         foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=14;
+            packet[2]=15;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         var unknown=Wire.Pack(Op.Heart,42);unknown[3]=255;
@@ -88,6 +88,7 @@ class ProtocolTests {
         Console.WriteLine("Passed: "+checks);
     }
 }
+
 
 
 
