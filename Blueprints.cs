@@ -6,13 +6,15 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     class Build {
+        public byte[] buffer;public int used;
+        public List<Edge> edges=new List<Edge>();
         public string digest;
         public Vector2 pos;
         public bool flip;
         public int total;
         public List<Piece> pieces=new List<Piece>();
     }
-    class Piece { public string name;public Vector2 pos,size;public float rotation; }
+    class Piece { public Dictionary<string,TransformPrototype> children=new Dictionary<string,TransformPrototype>(); public string name;public Vector2 pos,size;public float rotation; }
     static string Digest(ContraptionMetaData m){
         if(m==null || !File.Exists(m.PathToDataFile))return "";
         try{
@@ -40,41 +42,99 @@ public sealed partial class Link {
         nextBlueprint=Now+2.1f;
         string hash=Digest(CatalogBehaviour.Main.SelectedContraptionMetaData);
         Vector2 pos=scene.MousePosition;
-        for(int i=0;i<states.Length;){
-            int start=i;
-            using(var ms=new MemoryStream())
-            using(var w=new BinaryWriter(ms)){
-                while(i<states.Length && ms.Length<700){
-                    var state=states[i++];var t=state.Root;
-                    w.Write(state.SpawnableAssetName);WritePos(w,t.RelativePosition);WritePos(w,t.LocalScale);w.Write(t.RelativeRotation);
-                }
-                Send(peers[0],Op.Blueprint,x=>{
-                    x.Write(start);
-                    if(start==0){x.Write(hash);WritePos(x,pos);x.Write(flip);x.Write(states.Length);}
-                    x.Write(ms.GetBuffer(),0,(int)ms.Length);
-                });
+        using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            w.Write(hash);WritePos(w,pos);w.Write(flip);w.Write(states.Length);
+            var ids=new Dictionary<Guid,Endpoint>();var edges=new List<Edge>();
+            for(int i=0;i<states.Length;i++){
+                var state=states[i];w.Write(state.SpawnableAssetName);WriteTransform(w,state.Root);
+                CaptureComponents(i,"",state.RootComponentData,ids,edges);
+                w.Write(state.Children.Count);
+                foreach(var child in state.Children){w.Write(child.Key);WriteTransform(w,child.Value);}
+                foreach(var child in state.ChildComponentData)CaptureComponents(i,child.Key,child.Value,ids,edges);
+            }
+            if(edges.Count>512 || stream.Length>1900000){Log("Превышен размер постройки");return;}
+            w.Write(edges.Count);
+            foreach(var e in edges){
+                Endpoint target;
+                if(e.other!=Guid.Empty && !ids.TryGetValue(e.other,out target)){Log("Не найдена деталь соединения");return;}
+                target=e.other==Guid.Empty?new Endpoint{index=-1,path=""}:ids[e.other];
+                w.Write(e.kind);w.Write(e.from.index);w.Write(e.from.path);w.Write(target.index);w.Write(target.path);
+                WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);
+            }
+            byte[] data=stream.ToArray();if(data.Length>2097152)return;
+            for(int i=0;i<data.Length;i+=1040){
+                int offset=i;
+                Send(peers[0],Op.Blueprint,x=>{x.Write(offset);x.Write(data.Length);x.Write(data,offset,Math.Min(1040,data.Length-offset));});
             }
         }
     }
+    class Endpoint {public int index;public string path;}
+    class Edge {public int kind;public Endpoint from,to;public Guid other;public Vector2 a,b,visual;public float length,width;}
+    static T Field<T>(MonoBehaviourPrototype c,string name,T fallback){
+        var fields=(System.Collections.IDictionary)HarmonyLib.AccessTools.Field(typeof(MonoBehaviourPrototype),"storedFields").GetValue(c);
+        return fields!=null && fields[name] is T?(T)fields[name]:fallback;
+    }
+    static void CaptureComponents(int i,string path,MonoBehaviourPrototype[] components,Dictionary<Guid,Endpoint> ids,List<Edge> edges){
+        if(components==null)return;
+        var point=new Endpoint{index=i,path=path};
+        foreach(var c in components){
+            if(c.Type==typeof(SerialisableIdentity)){ids[Field(c,"UniqueIdentity",Guid.Empty)]=point;continue;}
+            if(!typeof(WireBehaviour).IsAssignableFrom(c.Type) && !typeof(LinkDeviceBehaviour).IsAssignableFrom(c.Type))continue;
+            var refs=(System.Collections.IDictionary)HarmonyLib.AccessTools.Field(typeof(MonoBehaviourPrototype),"storedReferenceFields").GetValue(c);
+            var reference=refs==null?null:refs["otherPhysicalBehaviour"]??refs["Other"];
+            Guid id=reference==null?Guid.Empty:(Guid)HarmonyLib.AccessTools.Field(reference.GetType(),"UniqueIdentity").GetValue(reference);
+            int k=Array.IndexOf(savedKinds,c.Type);
+            if(c.Type==typeof(UseWireBehaviour))k=(Field(c,"CanBreak",false)?12:9)+Field(c,"Channel",(ushort)0);
+            if(c.Type==typeof(SpringCableBehaviour))k=Field(c,"SpringStrength",2f)>2?8:7;
+            if(k<0)continue;
+            edges.Add(new Edge{from=point,other=id,kind=k,a=Field(c,k>=22?"LocalOffset":"currentAnchor",Vector2.zero),
+                b=Field(c,k>=22?"OtherLocalOffset":"currentConnectedAnchor",Vector2.zero),
+                visual=Field(c,"localRenderEndpoint",Vector2.zero),length=Field(c,"currentDistance",Field(c,"targetDistance",0f)),width=Field(c,"WireWidth",0f)});
+        }
+    }
+    static readonly Type[] savedKinds={typeof(CableBehaviour),typeof(RigidWireBehaviour),typeof(CopperWireBehaviour),typeof(EnergyWireBehaviour),
+        typeof(BloodWireBehaviour),typeof(ChainBehaviour),typeof(FixedCableBehaviour),typeof(SpringCableBehaviour),null,typeof(UseWireBehaviour),
+        null,null,null,null,null,null,typeof(HeatPipeBehaviour),typeof(RopeBehaviour),typeof(WoodStrutBehaviour),typeof(SteelBindingBehaviour),
+        typeof(WoodenBindingBehaviour),typeof(AppliedBandageBehaviour),typeof(ActivationLinkBehaviour),typeof(PhaseLinkBehaviour)};
+    static void WriteTransform(BinaryWriter w,TransformPrototype t){
+        WritePos(w,t.RelativePosition);WritePos(w,t.LocalScale);w.Write(t.RelativeRotation);
+    }
     void ReadBuild(Peer p,BinaryReader r){
-        int start=r.ReadInt32();
-        if(start==0){
-            p.build=null;
-            if(!p.spawn || Now<p.nextBuild){Send(p,Op.Feedback,w=>w.Write(!p.spawn?"Спавн запрещён":"Подождите перед следующей постройкой"));return;}
-            p.nextBuild=Now+2;
-            var b=new Build{digest=Wire.Str(r,64),pos=ReadPos(r),flip=r.ReadBoolean(),total=r.ReadInt32()};
-            if(b.total<1 || b.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("Недостаточно места для постройки"));return;}
-            p.build=b;
+        int offset=r.ReadInt32(),length=r.ReadInt32();
+        if(!p.spawn || length<1 || length>2097152)return;
+        if(offset==0){
+            if(Now<p.nextBuild)return;
+            p.nextBuild=Now+2;p.build=new Build{buffer=new byte[length]};
         }
         var plan=p.build;
-        if(!p.spawn || plan==null || plan.pieces.Count!=start)return;
-        while(r.BaseStream.Position<r.BaseStream.Length){
-            var piece=new Piece{name=Wire.Str(r,200),pos=ReadPos(r),size=ReadPos(r),rotation=Wire.Number(r,1000000)};
-            if(plan.pieces.Count>=plan.total || Mathf.Abs(piece.size.x)>1000 || Mathf.Abs(piece.size.y)>1000){p.build=null;return;}
-            plan.pieces.Add(piece);
-        }
-        if(plan.pieces.Count<plan.total)return;
+        if(plan==null || plan.buffer.Length!=length || offset!=plan.used)return;
+        int n=(int)(r.BaseStream.Length-r.BaseStream.Position);
+        if(n!=Math.Min(1040,length-offset)){p.build=null;return;}
+        r.Read(plan.buffer,offset,n);plan.used+=n;
+        if(plan.used!=length)return;
         p.build=null;
+        using(var input=new BinaryReader(new MemoryStream(plan.buffer))){
+            plan.digest=Wire.Str(input,64);plan.pos=ReadPos(input);plan.flip=input.ReadBoolean();plan.total=input.ReadInt32();
+            if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count)return;
+            for(int i=0;i<plan.total;i++){
+                var piece=new Piece{name=Wire.Str(input,200),pos=ReadPos(input),size=ReadPos(input),rotation=Wire.Number(input,1000000)};
+                int children=input.ReadInt32();if(children<0 || children>1024)return;
+                for(int j=0;j<children;j++){
+                    var path=Wire.Str(input,512);var pos=ReadPos(input);var size=ReadPos(input);
+                    if(Mathf.Abs(size.x)>1000 || Mathf.Abs(size.y)>1000)return;
+                    piece.children[path]=new TransformPrototype(pos,Wire.Number(input,1000000),new Vector3(size.x,size.y,1));
+                }
+                plan.pieces.Add(piece);
+            }
+            int edges=input.ReadInt32();if(edges<0 || edges>512)return;
+            for(int i=0;i<edges;i++){
+                var e=new Edge{kind=input.ReadInt32(),from=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},
+                    to=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},a=ReadPos(input),b=ReadPos(input),visual=ReadPos(input),
+                    length=Wire.Number(input,20000),width=Wire.Number(input,100)};
+                if((uint)e.kind>=24 || (uint)e.from.index>=plan.total || e.to.index< -1 || e.to.index>=plan.total)return;
+                plan.edges.Add(e);
+            }
+        }
         try{
             string result=Place(plan);
             Trace("blueprint parts="+plan.total+" result="+(result??"ok"));
@@ -86,10 +146,10 @@ public sealed partial class Link {
         int bodies=count;
         foreach(var piece in b.pieces){
             var delta=piece.pos;if(b.flip)delta.x=-delta.x;
-            if(!Valid(delta+b.pos) || piece.size.x==0 || piece.size.y==0)return "Некорректное положение или размер детали";
+            if(Mathf.Abs(piece.size.x)>1000 || Mathf.Abs(piece.size.y)>1000 || !Valid(delta+b.pos) || piece.size.x==0 || piece.size.y==0)return "Некорректное положение или размер детали";
             var a=Allowed(piece.name,true);if(!a)return "Недоступен предмет "+Wire.Clean(piece.name,60);
             int n=a.Prefab.GetComponentsInChildren<Rigidbody2D>(true).Length;
-            if(n==0 || n>64 || (bodies+=n)>Wire.MaxBodies)return "Постройка превышает лимит физических тел";
+            if(n==0 || n>128 || (bodies+=n)>Wire.MaxBodies)return "Постройка превышает лимит физических тел";
         }
         // Never deserialize objects, paths or component types supplied by a peer.
         if(b.digest.Length==64){
@@ -97,20 +157,52 @@ public sealed partial class Link {
                 if(!button || button.Local==null || Digest(button.Local)!=b.digest)continue;
                 var saved=ContraptionSerialiser.LoadContraption(button.Local);
                 if(saved==null || !saved.ObjectStates.Select(o=>o.SpawnableAssetName).SequenceEqual(b.pieces.Select(x=>x.name)))break;
-                ObjectStateConverter.Convert(saved.ObjectStates,b.pos,b.flip);
-                Scan();return null;
+                var local=ObjectStateConverter.Convert(saved.ObjectStates,b.pos,b.flip);
+                RegisterBuild(local,b);return null;
             }
         }
-        foreach(var part in b.pieces){
-            var pos=part.pos;if(b.flip)pos.x=-pos.x;
-            var asset=Allowed(part.name,true);var obj=Make(asset,pos+b.pos,false);
-            if(!obj)continue;
-            var size=part.size;if(b.flip)size.x=-size.x;
-            Resize(obj.transform,size);
-            obj.transform.rotation=Quaternion.Euler(0,0,b.flip?-part.rotation:part.rotation);
-            Track(obj,asset.name,++serial);
+        var states=b.pieces.Select(x=>new ObjectState(x.name,new TransformPrototype(x.pos,x.rotation,new Vector3(x.size.x,x.size.y,1)),x.children)).ToArray();
+        var roots=ObjectStateConverter.Convert(states,b.pos,b.flip);
+        if(roots.Length!=states.Length)return "Игра не восстановила все детали";
+        int skipped=0;
+        foreach(var edge in b.edges){
+            var first=EndpointBody(roots,edge.from);var other=EndpointBody(roots,edge.to);
+            if(!first || (!other && edge.to.index>=0)){skipped++;continue;}
+            var end=edge.b;
+            if(!other){if(b.flip)end.x=-end.x;end+=b.pos;}
+            if(edge.kind>=22){
+                if(!other){skipped++;continue;}
+                var link=(LinkDeviceBehaviour)first.gameObject.AddComponent(savedKinds[edge.kind]);
+                link.Other=other.GetComponent<PhysicalBehaviour>();link.LocalOffset=edge.a;link.OtherLocalOffset=end;
+            }else{
+                var wire=BuildWire(edge.kind,first,other,edge.a,end,Mathf.Max(0,edge.length),true);
+                if(wire is FixedJointWireBehaviour){
+                    var visual=edge.visual;
+                    if(!other){if(b.flip)visual.x=-visual.x;visual+=b.pos;}
+                    ((FixedJointWireBehaviour)wire).localRenderEndpoint=visual;
+                }
+                if(!wire)skipped++;else if(edge.width>0)wire.WireWidth=edge.width;
+            }
         }
-        return "На хосте нет копии сохранения. Размещены детали без связей.";
+        RegisterBuild(roots,b);
+        return skipped==0?null:"Не удалось восстановить связей: "+skipped;
+    }
+    void RegisterBuild(GameObject[] roots,Build plan){
+        UndoControllerBehaviour.RegisterAction(new PasteLoadAction(roots,"Постройка"));
+        All(Op.Blueprint,w=>w.Write(true));
+        try{
+            for(int i=0;i<roots.Length && i<plan.total;i++){
+                var root=roots[i];
+                if(root && !tracked.Contains(root))Track(root,plan.pieces[i].name,++serial);
+            }
+        }finally{All(Op.Blueprint,w=>w.Write(false));}
+        PublishCables();
+    }
+    static Rigidbody2D EndpointBody(GameObject[] roots,Endpoint e){
+        if(e.index<0 || !roots[e.index])return null;
+        var t=roots[e.index].transform;
+        if(e.path.Length>0)t=t.Find(e.path);
+        return t && t.GetComponent<PhysicalBehaviour>()?t.GetComponent<Rigidbody2D>():null;
     }
 }
 }

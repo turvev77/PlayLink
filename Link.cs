@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.11")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.12")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -30,7 +30,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool host,open,installed,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
-    string status="Steam  •  PlayLink 0.1.11";
+    string status="Steam";
     bool Guest { get {return !host && peers.Count!=0;} }
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
@@ -46,6 +46,8 @@ public sealed partial class Link : BaseUnityPlugin {
             SteamFriends.OnGameRichPresenceJoinRequested+=RichJoin;
             Patch(typeof(Global),"TogglePaused","PauseInput",Type.EmptyTypes);
             Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
+            Patch(typeof(SteamworksInitialiser),"OnDestroy","SteamDestroy",Type.EmptyTypes);
+            Patch(typeof(SceneSwitchBehaviour),"Switch","Switching",Type.EmptyTypes);
             PatchVanilla();PatchEffects();PatchDevices();
             installed=true;
             Logger.LogInfo("PlayLink ready. F8 / game "+GameInfo.Version);
@@ -64,8 +66,23 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         return false;
     }
-    void OnDestroy(){if(chain)Destroy(chain);if(backdrop)Destroy(backdrop);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
-    void OnApplicationQuit(){Stop();}
+    void OnDestroy(){SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
+    bool quitting;
+    static bool SteamDestroy(SteamworksInitialiser __instance){
+        if(!self || self.quitting)return true;
+        // Menu reload destroys its duplicate initialiser in Awake.
+        return !UnityEngine.Object.FindObjectsOfType<SteamworksInitialiser>().Any(x=>x && x!=__instance);
+    }
+    static void Switching(){
+        if(self && self.Active && !self.startingScene && self.loading==null){
+            self.Stop();self.open=false;
+        }
+    }
+    void OnApplicationQuit(){
+        quitting=true;
+        // Steam and the scene may already be tearing down. Let Steam close the session.
+        peers.Clear();host=false;scene=null;room=null;
+    }
     void Block(bool value){
         if(blocked && (!value || blocked!=Global.main)){blocked.RemoveUiBlocker();blocked=null;}
         if(value && !blocked && Global.main){blocked=Global.main;blocked.AddUiBlocker();}
@@ -83,10 +100,12 @@ public sealed partial class Link : BaseUnityPlugin {
     void Remove(Peer p,string reason,bool send=true){
         if(!peers.Contains(p))return;
         if(SteamClient.IsValid){
-            if(send && p.ready)Send(p,Op.Bye);
-            SteamPipe.Close(p.id);
+            try{
+                if(send && p.ready)Send(p,Op.Bye);
+                SteamPipe.Close(p.id);
+            }catch(Exception e){Logger.LogWarning(e.Message);}
         }
-        Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready+" relay="+SteamNetworkingUtils.Status);
+        Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready);
         Release(p);peers.Remove(p);
         if(!host){otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
@@ -98,9 +117,9 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         status=reason; Log(reason);open=true;
     }
-    void Stop(){LeaveRoom();
+    void Stop(){
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
-        ClearWorld();host=false;scene=null;Block(false);
+        LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
         lines.Clear();draft="";drag=false;
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
@@ -146,7 +165,8 @@ public sealed partial class Link : BaseUnityPlugin {
     }
     void Update(){
         try{
-            if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){Refresh();}}
+            if(quitting)return;
+            MenuTick();if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){Refresh();}}
             RoomUpdate();Block(open);
             if(!Active)return;
             if(Guest && loading!=null){FinishMap();return;}
@@ -197,7 +217,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.11 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.12 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

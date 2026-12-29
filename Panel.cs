@@ -51,56 +51,16 @@ public sealed partial class Link {
         GUI.color=Color.white;
     }
     int tab;
-    readonly Color mint=new Color32(178,177,255,255),paper=new Color32(248,248,250,255),
+    readonly Color mint=new Color32(255,255,255,255),paper=new Color32(248,248,250,255),
         ink=new Color32(13,14,17,255),muted=new Color32(174,176,190,255),rule=new Color(1,1,1,.11f);
     readonly string[] pages={"Комната","Друзья","Чат","Диагностика"};
     readonly Dictionary<int,GUIStyle> typography=new Dictionary<int,GUIStyle>();
-    Texture2D backdrop,chain;
+
     GUIStyle input;
     float openedAt,tabAt;
     bool visible;
-    static Texture2D Art(int width,int height,Func<float,float,Color> sample){
-        var pixels=new Color32[width*height];
-        for(int y=0;y<height;y++)for(int x=0;x<width;x++)
-            pixels[(height-1-y)*width+x]=sample(x,y);
-        var tex=new Texture2D(width,height,TextureFormat.RGBA32,false);
-        tex.hideFlags=HideFlags.HideAndDontSave;tex.wrapMode=TextureWrapMode.Clamp;
-        tex.SetPixels32(pixels);tex.Apply(false,true);return tex;
-    }
-    void Prepare(){
-        if(backdrop)return;
-        backdrop=Art(760,530,(x,y)=>{
-            float dx=(x-587)/252,dy=(y-225)/222;
-            float a=Mathf.Exp(-dx*dx-dy*dy);
-            float dot=x%20==10 && y%20==10?.105f:0;
-            return new Color(.034f+.097f*a+dot,.038f+.092f*a+dot,.044f+.197f*a+dot);
-        });
-        chain=Art(600,520,(x,y)=>{
-            float u=(x-300)*.91f-(y-260)*.415f,v=(x-300)*.415f+(y-260)*.91f;
-            float front=-999;Color pixel=Color.clear;
-            for(int sign=-1;sign<=1;sign+=2){
-                float dx=u-sign*89,dy=v*.88f;
-                float r=Mathf.Sqrt(dx*dx+dy*dy);
-                float t=(r-117)/29;
-                if(Mathf.Abs(t)>1)continue;
-                float z=Mathf.Sqrt(1-t*t),depth=z*29+sign*v*.49f;
-                if(depth<=front)continue;
-                front=depth;
-                float light=(-.52f*dx-.84f*dy)/r;
-                float reflection=.5f+.5f*Mathf.Cos(8*t+2*light+.6f*sign);
-                float shine=Mathf.Pow(Mathf.Max(0,light*t+.53f*z),5);
-                float glint=Mathf.Pow(1-z,2);
-                float shade=.12f+.4f*z+.25f*light+.21f*reflection+.55f*shine+.62f*glint;
-                if(sign*v<0 && Mathf.Abs(u)<70)shade*=1-.42f*(1-Mathf.Abs(u)/70)*Mathf.Clamp01(Mathf.Abs(v)/57);
-                var baseColor=sign<0?new Color(.72f,.73f,1):new Color(.97f,.98f,1);
-                pixel=baseColor*shade+new Color(.06f,.055f,.14f)*reflection;
-                pixel.a=Mathf.Clamp01((1-Mathf.Abs(t))*29);
-            }
-            return pixel;
-        });
-    }
     void Round(Rect rect,Color color,float radius=0,float stroke=0){
-        GUI.DrawTexture(rect,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,stroke,radius);
+        GUI.DrawTexture(rect,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,stroke,0);
     }
     GUIStyle TypeStyle(int size,bool bold,TextAnchor align){
         int key=size*100+(bold?10:0)+(int)align;
@@ -123,7 +83,7 @@ public sealed partial class Link {
         bool down=over && Input.GetMouseButton(0);
         Rect surface=rect;
         if(down){surface.x+=1;surface.width-=2;surface.y+=1;surface.height-=2;}
-        var fill=hot?(over?(Color)new Color32(214,213,255,255):paper):new Color(1,1,1,over?.145f:nav?0:.062f);
+        var fill=hot?(over?(Color)new Color32(210,210,210,255):paper):new Color(1,1,1,over?.145f:nav?0:.062f);
         Round(surface,fill,surface.height*.5f);
         if(!hot && !nav)Round(surface,over?new Color(1,1,1,.25f):rule,surface.height*.5f,1);
         Label(surface,label,size,hot?ink:over?Color.white:GUI.enabled?paper:muted,hot,TextAnchor.MiddleCenter);
@@ -152,10 +112,6 @@ public sealed partial class Link {
             int colorIndex=0;
             foreach(var p in peers)if(p.ready)DrawPointer(p,colorIndex++==0?Color.cyan:colorIndex==2?mint:new Color(1,.77f,.35f));
             foreach(var p in otherPlayers.Values)DrawPointer(p,colorIndex++==1?mint:new Color(1,.77f,.35f));
-            int online=1+peers.Count(p=>p.ready)+otherPlayers.Values.Count(p=>Now-p.lastPointer<1);
-            Round(new Rect(14,14,215,34),new Color(.035f,.04f,.05f,.91f),17);
-            Round(new Rect(28,28,7,7),mint,4);
-            Label(new Rect(45,14,175,34),"PlayLink     "+(host?"Хост":"Гость")+"    "+online+"/4     F8",14,paper,true);
             if(Now-lastLine<6 && lines.Count>0){
                 string note=lines.Last();float w=Mathf.Min(Screen.width-30,Mathf.Max(130,TypeStyle(14,false,TextAnchor.MiddleLeft).CalcSize(new GUIContent(note)).x+32));
                 Round(new Rect(14,54,w,34),new Color(.035f,.04f,.05f,.9f),17);
@@ -163,7 +119,7 @@ public sealed partial class Link {
             }
         }
         if(!open){visible=false;return;}
-        Prepare();
+        
         if(!visible){openedAt=tabAt=Now;visible=true;}
         float ease=1-Mathf.Pow(1-Mathf.Clamp01((Now-openedAt)*5),3);
         float z=Mathf.Min(Screen.width/795f,Screen.height/568f,1.55f);
@@ -171,26 +127,21 @@ public sealed partial class Link {
         Round(new Rect(0,0,Screen.width,Screen.height),new Color(0,0,0,.42f*ease));
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-760*z)/2,(Screen.height-530*z)/2+12*(1-ease),0),Quaternion.identity,new Vector3(z,z,1));
         try{
-            Round(new Rect(-5,5,770,534),new Color(0,0,0,.21f),31);
-            GUI.DrawTexture(new Rect(0,0,760,530),backdrop,ScaleMode.StretchToFill,true,0,Color.white,0,26);
-            Round(new Rect(0,0,760,530),new Color(1,1,1,.16f),26,1);
-            GUI.DrawTexture(new Rect(23,15,46,40),chain);
-            Label(new Rect(71,15,110,40),"PlayLink",21,paper,true);
-            Round(new Rect(185,13,418,44),new Color(0,0,0,.24f),22);
-            Round(new Rect(185,13,418,44),rule,22,1);
+            Round(new Rect(0,0,760,530),new Color(.025f,.025f,.025f,.98f));
+            Label(new Rect(24,12,164,45),"Сетевая игра",21,paper,true);
             float x=190;
             for(int i=0;i<4;i++){
                 float width=i==2?71:i==3?129:104;
                 if(Pill(new Rect(x,18,width,34),pages[i],i==tab,true,14))Page(i);
                 x+=width;
             }
-            if(Btn(658,17,76,"F8   ×",false))open=false;
+            if(Btn(658,17,76,"×",false))open=false;
             Round(new Rect(26,70,708,1),rule);
             GUI.BeginGroup(new Rect(20,-12+6*Mathf.Exp(-20*(Now-tabAt)),720,478));
             try{
                 if(!installed || !SteamClient.IsValid || !SteamClient.IsLoggedOn){
                     TextAt(24,152,660,"Нет связи со Steam",29,true);
-                    TextAt(24,203,660,"Проверьте подключение и журнал загрузки PlayLink.",16,false);
+                    TextAt(24,203,660,"Проверьте подключение к Steam.",16,false);
                 }else if(loading!=null || startingScene || request!=null)TextAt(24,201,670,status,21,true);
                 else if(pendingMap && Guest){
                     TextAt(24,145,660,"Переход на карту "+pendingMap.name,25,true);
@@ -205,22 +156,15 @@ public sealed partial class Link {
             Round(new Rect(26,470,708,1),rule);
             Round(new Rect(34,497,7,7),SteamClient.IsValid && SteamClient.IsLoggedOn?new Color(.58f,.91f,.74f):muted,4);
             Label(new Rect(52,480,505,40),!SteamClient.IsValid || !SteamClient.IsLoggedOn?"Steam недоступен":!Active && status.StartsWith("Steam")?"Steam":status,13,muted);
-            Label(new Rect(561,480,164,40),"0.1.11   /   ALPHA",12,muted,true,TextAnchor.MiddleRight);
         }finally{GUI.matrix=old;GUI.color=oldColor;}
     }
     void Session(){
         if(!Active){
             bool ready=Global.main && MapLoaderBehaviour.CurrentMap && CatalogBehaviour.Main;
-            float bob=4*Mathf.Sin(Now*1.35f);
-            GUI.DrawTexture(new Rect(386,127+bob,330,286),chain);
-            Label(new Rect(26,125,380,28),"PEOPLE PLAYGROUND    /    CO-OP",12,mint,true);
-            Label(new Rect(22,157,389,80),"Играйте",62,paper,true);
-            Label(new Rect(22,219,389,80),"вместе.",62,paper,true);
-            TextAt(26,302,415,"До четырёх игроков в комнате Steam",17,false);
             if(ready){
-                if(Pill(new Rect(24,365,183,46),"Создать комнату",true,false,16))CreateRoom();
-            }else TextAt(24,370,210,"Откройте карту для хоста",14,false);
-            if(Pill(new Rect(ready?219:238,365,177,46),"Подключиться",!ready,false,16))Page(1);
+                if(Pill(new Rect(24,145,183,46),"Создать комнату",true,false,16))CreateRoom();
+            }else TextAt(24,150,210,"Откройте карту для хоста",14,false);
+            if(Pill(new Rect(ready?219:238,145,177,46),"Подключиться",!ready,false,16))Page(1);
             return;
         }
         TextAt(24,128,490,(MapLoaderBehaviour.CurrentMap?MapLoaderBehaviour.CurrentMap.name:"Карта")+"   /   "+world.Count+"/1024 объектов   ·   "+count+" тел",17,true);

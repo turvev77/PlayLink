@@ -1,0 +1,33 @@
+name: Publish PlayLink 0.1.12
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0112.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.1.12-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/86b28d62ca1540f451610d9483b9761698b2eb8d" --jq .content | base64 --decode > "$archive"
+          echo "7c3705c8903013b74ce72968a06460ae44e5296a05f19889d665ee17f1efbd14  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          gh release download v0.1.11 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo '958f43bda2682ec2db43fe4d0f31aca805c89d0062c81a1bf1dbe906b3c4e0c1  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+          Добавлены пункт Multiplayer в главном меню, штатная вставка построек с поддерживаемыми связями, эффекты атомного взрыва и шприцов. Исправлено отображение креплений и изменён выход из комнаты. Протокол 11 требует обновления у всех игроков. [Результаты проверки и ограничения](https://github.com/turvev77/PlayLink/blob/v0.1.12/CATALOG.md).
+          END
+          gh release create v0.1.12 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.1.12 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip

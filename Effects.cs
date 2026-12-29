@@ -7,13 +7,15 @@ public sealed partial class Link {
     class Effects {
         public SpriteRenderer[] sprites;
         public SpriteRenderer[] extra;
-        public bool[] visible;
+        
         public ParticleSystem[] more;
         public byte[] lastExtra,deferred;
         public uint extraSeq;
         public float extraDue;
         public int created=Time.frameCount;
         public ParticleSystem[] particles;
+        public float[] lastTime;
+        public byte[] particleCycle;
         public AudioSource[] sounds;
         public CosmeticRotationBehaviour[] wheels;
         public Animator[] anim;
@@ -31,11 +33,13 @@ public sealed partial class Link {
             var e=new Effects();
             e.jet=go.GetComponentInChildren<JetEngineBehaviour>(true);
             e.particles=go.GetComponentsInChildren<ParticleSystem>(true).Take(16).ToArray();
+            e.lastTime=new float[e.particles.Length];
+            e.particleCycle=new byte[e.particles.Length];
             e.sounds=go.GetComponentsInChildren<AudioSource>(true).Take(16).ToArray();
             e.wheels=go.GetComponentsInChildren<CosmeticRotationBehaviour>(true).Take(8).ToArray();
             e.anim=go.GetComponentsInChildren<Animator>(true).Take(4).ToArray();
             e.sprites=go.GetComponentsInChildren<SpriteRenderer>(true).Take(24).ToArray();
-            e.visible=new bool[e.sprites.Length];
+            
             e.extra=go.GetComponentsInChildren<SpriteRenderer>(true).Skip(24).Take(120).ToArray();
             e.more=go.GetComponentsInChildren<ParticleSystem>(true).Skip(16).Take(48).ToArray();
             e.clips=go.GetComponentsInChildren<TrivialAnimationBehaviour>(true).Take(12).ToArray();
@@ -67,8 +71,12 @@ public sealed partial class Link {
                     w.Write(s?s.sortingOrder:0);
                 }
                 w.Write((byte)e.particles.Length);
-                foreach(var f in e.particles){
-                    w.Write(f && f.isEmitting && f.gameObject.activeInHierarchy && f.emission.enabled);
+                for(int i=0;i<e.particles.Length;i++){
+                    var f=e.particles[i];
+                    bool playing=f && f.gameObject.activeInHierarchy && f.isEmitting && f.emission.enabled;
+                    if(playing && !f.main.loop && (e.lastTime[i]<0 || f.time<e.lastTime[i]))e.particleCycle[i]=(byte)((e.particleCycle[i]+1)&127);
+                    e.lastTime[i]=playing?f.time:-1;
+                    w.Write((byte)((playing?128:0)|e.particleCycle[i]));
                     w.Write(f?Safe(f.emission.rateOverTimeMultiplier,10000):0);
                     w.Write(f?Safe(f.main.startSpeedMultiplier,10000):0);
                 }
@@ -126,7 +134,7 @@ public sealed partial class Link {
         e.extraSeq=seq;
         foreach(var s in e.extra){
             bool on=r.ReadBoolean();var c=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
-            if(s){s.enabled=on;s.color=c;}
+            if(s && (!s.GetComponent<PhysicalBehaviour>() || (on && c.a>0))){s.enabled=on;s.color=c;}
         }
         foreach(var f in e.more){
             bool on=r.ReadBoolean();if(!f || on==f.isEmitting)continue;
@@ -159,19 +167,25 @@ public sealed partial class Link {
         if(r.ReadByte()!=e.sprites.Length)return;
         for(int n=0;n<e.sprites.Length;n++){
             var s=e.sprites[n];
-            bool visible=e.visible[n]=r.ReadBoolean();var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());int order=r.ReadInt32();
+            bool visible=r.ReadBoolean();var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());int order=r.ReadInt32();
             if(!s)continue;
             if(visible && !s.gameObject.activeSelf && !s.GetComponent<Rigidbody2D>())s.gameObject.SetActive(true);
-            s.enabled=visible;s.color=color;s.sortingOrder=order;
+            if(!s.GetComponent<PhysicalBehaviour>() || (n>0 && item.bomb && !s.transform.Equals(item.root.transform))){s.enabled=visible;s.color=color;}
+            else if(visible && color.a>0){s.enabled=true;s.color=color;}s.sortingOrder=order;
         }
         if(r.ReadByte()!=e.particles.Length)return;
-        foreach(var f in e.particles){
-            bool play=r.ReadBoolean();float rate=Wire.Number(r),speed=Wire.Number(r);if(!f)continue;
+        for(int i=0;i<e.particles.Length;i++){
+            var f=e.particles[i];
+            byte flags=r.ReadByte();bool play=(flags&128)!=0;
+            bool restart=e.particleCycle[i]!=(flags&127);
+            e.particleCycle[i]=(byte)(flags&127);
+            float rate=Wire.Number(r),speed=Wire.Number(r);if(!f)continue;
             if(play){
                 if(!f.gameObject.activeSelf)f.gameObject.SetActive(true);
                 var emission=f.emission;emission.enabled=true;emission.rateOverTimeMultiplier=Mathf.Max(0,rate);
                 var main=f.main;main.startSpeedMultiplier=speed;
-                if(!f.isEmitting && f.gameObject.activeInHierarchy)f.Play(false);
+                if(restart && !main.loop)f.Stop(false,ParticleSystemStopBehavior.StopEmitting);
+                if((restart || (main.loop?!f.isEmitting:!f.isPlaying)) && f.gameObject.activeInHierarchy)f.Play(false);
             }else if(f.isPlaying)f.Stop(false,ParticleSystemStopBehavior.StopEmitting);
         }
         if(r.ReadByte()!=e.sounds.Length)return;
@@ -222,9 +236,9 @@ public sealed partial class Link {
                 using(var reader=new BinaryReader(new MemoryStream(e.deferred)))ReadAnimation(seq,reader);
             }
             if(e.deferred!=null)continue;
-            for(int n=0;n<e.sprites.Length;n++){
-                var sprite=e.sprites[n];
-                if(sprite && sprite.enabled!=e.visible[n])sprite.enabled=e.visible[n];
+            foreach(var device in item.devices)if(device.kind==4 && device.target && !device.pending){
+                var rotor=(RotorBehaviour)device.target;
+                if(rotor.ActiveLight)rotor.ActiveLight.enabled=device.value==1;
             }
             if(e.jet && e.jet.PlasmaJet && e.jet.Lighting)e.jet.SetVisualJetIntensity(e.intensity);
             for(int i=0;i<e.rotors.Length;i++){

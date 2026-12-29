@@ -4,6 +4,8 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     void PatchEffects(){
+        EffectHook(typeof(AtomBombBehaviour),"Use","Atom",typeof(ActivationPropagation));
+        EffectHook(typeof(SyringeExplosionBehaviour),"Start","Vapour");
         EffectHook(typeof(ExplosionCreator),"CreateFragmentationExplosion","Blast",typeof(ExplosionCreator.ExplosionParameters));
         EffectHook(typeof(ExplosionCreator),"CreatePulseExplosion","Pulse",typeof(Vector3),typeof(float),typeof(float),typeof(bool),typeof(bool));
         EffectHook(typeof(PhysicalBehaviour),"CreateImpactEffect","Impact",typeof(Vector2),typeof(Vector2),typeof(float));
@@ -11,6 +13,14 @@ public sealed partial class Link {
     }
     void EffectHook(Type type,string method,string hook,params Type[] args){
         try{Patch(type,method,hook,args);}catch(Exception e){Trace("Hook "+method+" skipped "+e.Message);}
+    }
+    static void Atom(AtomBombBehaviour __instance){
+        if(self && self.host && __instance.enabled)Burst(8,__instance.transform.position,Vector2.zero);
+    }
+    static void Vapour(SyringeExplosionBehaviour __instance){
+        if(!self || !self.host)return;
+        Color32 c=__instance.Colour;
+        Burst(9,__instance.transform.position,Vector2.zero,c.r|(c.g<<8)|(c.b<<16)|(c.a<<24));
     }
     static void Blast(ExplosionCreator.ExplosionParameters __0){
         if(__0.CreateParticlesAndSound)Burst((byte)Mathf.Clamp((int)__0.EffectSize,0,2),__0.Position,Vector2.zero);
@@ -52,6 +62,25 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
+        if(kind==8){
+            var asset=Allowed("Atom Bomb",true);
+            var atom=asset?asset.Prefab.GetComponentInChildren<AtomBombBehaviour>(true):null;
+            if(atom && atom.ExplosionPrefab){
+                var fx=Instantiate(atom.ExplosionPrefab,pos,Quaternion.identity);
+                foreach(var collider in fx.GetComponentsInChildren<Collider2D>(true))collider.enabled=false;
+                foreach(var force in fx.GetComponentsInChildren<Effector2D>(true))force.enabled=false;
+                var shock=fx.GetComponentInChildren<NewAtomBombExplosionBehaviour>(true);
+                if(shock){shock.enabled=false;StartCoroutine(VisualShock(shock));}
+            }
+            return;
+        }
+        if(kind==9){
+            var fx=Instantiate(Resources.Load<GameObject>("Prefabs/SyringeExplosion"),pos,Quaternion.identity);
+            var vapour=fx.GetComponent<SyringeExplosionBehaviour>();if(vapour)vapour.enabled=false;
+            var particles=fx.GetComponent<ParticleSystem>();var main=particles.main;
+            main.startColor=(Color)new Color32((byte)id,(byte)(id>>8),(byte)(id>>16),(byte)(id>>24));
+            particles.Play();return;
+        }
         if(kind==5 || kind==6 || kind==7){
             Item item;if(!world.TryGetValue(id,out item))return;
             if(kind==6){
@@ -82,6 +111,10 @@ public sealed partial class Link {
             }
             StartCoroutine(ReturnTracer(pool,go));
         }
+    }
+    System.Collections.IEnumerator VisualShock(NewAtomBombExplosionBehaviour shock){
+        var update=HarmonyLib.AccessTools.Method(typeof(NewAtomBombExplosionBehaviour),"Update");
+        while(shock && shock.gameObject.activeInHierarchy){update.Invoke(shock,null);yield return null;}
     }
     System.Collections.IEnumerator FlashAfterStart(FirearmBehaviour gun){
         yield return null;

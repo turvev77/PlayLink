@@ -92,25 +92,34 @@ public sealed partial class Link {
     void ClearWorld(){
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
-        nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
+        incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
+    // Defer replica creation until the last reliable description arrives.
+    sealed class SpawnRecord {
+        public int id;public string name;public Vector2 pos,size;public float angle;
+    }
+    List<SpawnRecord> incoming;
     void Scan(){
         foreach(var item in world.Values.ToArray())if(!item.root){
             All(Op.Remove,w=>w.Write(item.id));Forget(item);
         }
+        bool batch=false;
+        try{
         foreach(var o in CatalogBehaviour.SpawnedGameObjects){
             if(world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)break;
             if(!o || tracked.Contains(o))continue;
+            if(!batch){All(Op.Blueprint,w=>w.Write(true));batch=true;}
             var si=o.GetComponents<SerialiseInstructions>().LastOrDefault(x=>x.OriginalSpawnableAsset);
             if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name,true))
                 Track(o,si.OriginalSpawnableAsset.name,++serial);
         }
+        }finally{if(batch)All(Op.Blueprint,w=>w.Write(false));}
     }
     void Describe(Peer p,Item item){
         var t=item.root.transform;
         var pos=(Vector2)t.position;
         if(!Valid(pos))return;
-        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);w.Write(t.localScale.x<0);});
+        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
     void Sync(Peer p){
         Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
@@ -153,7 +162,24 @@ public sealed partial class Link {
         }
     }
     void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
+    void CreateReplica(SpawnRecord record){
+        if(world.ContainsKey(record.id)||world.Count>=Wire.MaxObjects)return;
+        var a=Allowed(record.name,true);
+        if(!a){status="Недоступно · "+record.name;Trace(status);Log(status);return;}
+        var obj=Make(a,record.pos,false);if(!obj)return;
+        Resize(obj.transform,record.size);
+        obj.transform.rotation=Quaternion.Euler(0,0,record.angle);
+        if(!Track(obj,a.name,record.id))Destroy(obj);
+    }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Blueprint){
+            if(r.ReadBoolean())incoming=new List<SpawnRecord>();
+            else if(incoming!=null){
+                var records=incoming;incoming=null;
+                foreach(var record in records)CreateReplica(record);
+            }
+            return;
+        }
         if(op==Op.Extra){ReadExtra(r);return;}
         if(op==Op.Device){ReceiveDevice(r);return;}
         Item item;
@@ -166,12 +192,9 @@ public sealed partial class Link {
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){
-            int id=r.ReadInt32();string name=Wire.Str(r,160);Vector2 pos=ReadPos(r);bool flip=r.ReadBoolean();
-            if(world.ContainsKey(id)||world.Count>=Wire.MaxObjects)return;
-            var a=Allowed(name,true);
-            if(!a){status="Недоступно · "+name;Trace(status);Log(status);return;}
-            var obj=Make(a,pos,flip);
-            if(obj && !Track(obj,a.name,id))Destroy(obj);
+            var record=new SpawnRecord{id=r.ReadInt32(),name=Wire.Str(r,160),pos=ReadPos(r),size=ReadPos(r),angle=Wire.Number(r,361)};
+            if(incoming==null)CreateReplica(record);
+            else if(incoming.Count<Wire.MaxObjects)incoming.Add(record);
             return;
         }
         if(op!=Op.Frame)return;

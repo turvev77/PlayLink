@@ -40,7 +40,7 @@ public sealed partial class Link {
         Patch(typeof(LinkDeviceBehaviour),"OnUserDelete","LinkDelete",Type.EmptyTypes);
         Patch(typeof(WireBehaviour),"OnDestroy","BeforeWireDestroy",Type.EmptyTypes);
         foreach(var m in tools.Select(t=>t.GetMethod("OnJointCreate",System.Reflection.BindingFlags.DeclaredOnly|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic)).Where(m=>m!=null).Distinct())
-            hooks.Patch(m,new HarmonyMethod(typeof(Link),"JointInput"));
+            hooks.Patch(m,new HarmonyMethod(typeof(Link),m.GetParameters().Length==2?"FixedInput":"JointInput"));
         foreach(var name in new[]{"OnSelect","OnHold","OnFixedHold","OnDeselect"})
             Patch(typeof(DragTool),name,"LocalOnly",Type.EmptyTypes);
         Patch(typeof(ToolControllerBehaviour),"HandleIndirectInteraction","LocalOnly",Type.EmptyTypes);
@@ -96,18 +96,24 @@ public sealed partial class Link {
             if(item.parts[j].rb==body){id=item.id;i=j;return true;}
         return false;
     }
+    static bool FixedInput(ToolBehaviour __instance,AnchoredJoint2D __0,Vector2 __1){
+        return JointRequest(__instance,__0,__0.connectedBody?(Vector2)__0.connectedBody.transform.InverseTransformPoint(__1):__1);
+    }
     static bool JointInput(ToolBehaviour __instance,AnchoredJoint2D __0){
+        return JointRequest(__instance,__0,__0.connectedAnchor);
+    }
+    static bool JointRequest(ToolBehaviour __instance,AnchoredJoint2D __0,Vector2 visual){
         if(!self || !self.Active || self.building)return true;
         int kind=Array.IndexOf(tools,__instance.GetType());
         if(kind<0)return true;
         if(self.host){self.kinds[__0]=kind;return true;}
-        var data=self.EncodeJoint(0,kind,__0,null);
+        var data=self.EncodeJoint(0,kind,__0,null,visual);
         __0.enabled=false;Destroy(__0);
         if(!self.peers[0].edit)self.Log("Хост отключил изменение сцены");
         else if(data!=null)self.Send(self.peers[0],Op.Cable,w=>w.Write(data));
         return false;
     }
-    byte[] EncodeJoint(int key,int kind,AnchoredJoint2D joint,WireBehaviour wire){
+    byte[] EncodeJoint(int key,int kind,AnchoredJoint2D joint,WireBehaviour wire,Vector2 visual=default(Vector2)){
         int a,b,i,j;
         if(!Address(joint.attachedRigidbody,out a,out i)||!Address(joint.connectedBody,out b,out j)||a==0)return null;
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
@@ -116,6 +122,8 @@ public sealed partial class Link {
             w.Write(b);w.Write((byte)j);WritePos(w,joint.connectedAnchor);
             var d=joint as DistanceJoint2D;var s=joint as SpringJoint2D;
             w.Write(d?d.distance:s?s.distance:0);w.Write(joint.enableCollision);
+            var fixedWire=wire as FixedJointWireBehaviour;
+            WritePos(w,fixedWire?fixedWire.localRenderEndpoint:visual);
             if(wire){
                 w.Write(wire.WireWidth);Color32 c=wire.WireColor;
                 w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
@@ -231,7 +239,7 @@ public sealed partial class Link {
             link.Invisible=ToolWheelBehaviour.Instance.ToolVisibility==(Visibility)1;
             links[sender==null?key:link.GetInstanceID()]=link;return;
         }
-        float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();
+        float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();var visual=ReadPos(r);bool fixedWire=k==6 || k==19 || k==20;
         if(!a || (target!=0&&!b) || (a==b && k!=21) || len<0)return;
         if(prior && (!prior.untypedJoint || prior.untypedJoint.attachedRigidbody!=a || prior.untypedJoint.connectedBody!=b || Kind(prior)!=k)){
             Destroy(prior);cables.Remove(key);prior=null;
@@ -239,12 +247,15 @@ public sealed partial class Link {
         if(sender!=null){
             if(!a.GetComponent<PhysicalBehaviour>().Selectable || (b&&!b.GetComponent<PhysicalBehaviour>().Selectable))return;
             if(!b && (k==16 || k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
-            var pointA=(Vector2)a.transform.TransformPoint(anchor);var pointB=b?(Vector2)b.transform.TransformPoint(end):end;
+            var endpoint=fixedWire?visual:end;
+            var pointA=(Vector2)a.transform.TransformPoint(anchor);var pointB=b?(Vector2)b.transform.TransformPoint(endpoint):endpoint;
+            if(fixedWire)end=b?(Vector2)b.transform.InverseTransformPoint(pointA):pointA;
             if(!Valid(pointA)||!Valid(pointB)|| (a.ClosestPoint(pointA)-pointA).sqrMagnitude>1 || (b && (b.ClosestPoint(pointB)-pointB).sqrMagnitude>1))return;
             len=Vector2.Distance(pointA,pointB);if(len>20000)return;
         }
         var c=prior?prior:BuildWire(k,a,b,anchor,end,len,collision);
         if(!c)return;
+        if(c is FixedJointWireBehaviour)((FixedJointWireBehaviour)c).localRenderEndpoint=visual;
         if(sender!=null){cables[c.GetInstanceID()]=c;return;}
         cables[key]=c;
         float width=Wire.Number(r,1000);var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());

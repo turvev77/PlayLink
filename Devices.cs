@@ -74,7 +74,7 @@ public sealed partial class Link {
             else if(t==typeof(PointerBehaviour)){k=33;method="UpdateLight";}
             else if(t==typeof(SpeedometerBehaviour)){k=34;method="UpdateActivation";}
             else if(t==typeof(TelevisionBehaviour)){k=35;method="UpdateActivation";}
-            else if(t==typeof(TeslaCoilBehaviour)){k=36;}
+            else if(t==typeof(TeslaCoilBehaviour)){k=36;method="UpdateBolts";}
             else if(t==typeof(ThermometerBehaviour)){k=37;method="UpdateActivation";}
             else if(t==typeof(HeartMonitorBehaviour)){k=38;method="UpdateActivation";}
             else if(t==typeof(CardiopulmonaryBypassMachineBehaviour)){k=39;method="UpdateActivation";}
@@ -109,6 +109,10 @@ public sealed partial class Link {
         item.devices=item.root.GetComponentsInChildren<MonoBehaviour>(true).Select(Device.Bind).Where(d=>d!=null).Take(64).ToArray();
         item.bomb=item.root.GetComponentInChildren<ExplosiveBehaviour>(true);
         item.gun=item.root.GetComponentInChildren<FirearmBehaviour>(true);
+        if(item.gun && !item.gun.Phys){
+            var parent=item.gun.GetComponentInParent<PhysicalBehaviour>();
+            if(parent)item.gun.Phys=parent;
+        }
         if(!host){foreach(var d in item.devices)replicas.Add(d.target);return;}
         var bomb=item.bomb;
         if(bomb && (bomb.VFXOverride || bomb.UnderwaterVFXOverride)){
