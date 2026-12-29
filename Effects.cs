@@ -16,6 +16,7 @@ public sealed partial class Link {
         public ParticleSystem[] particles;
         public float[] lastTime;
         public byte[] particleCycle;
+        public System.Collections.Generic.Dictionary<string,AudioClip> clipsByName;
         public AudioSource[] sounds;
         public CosmeticRotationBehaviour[] wheels;
         public Animator[] anim;
@@ -49,6 +50,8 @@ public sealed partial class Link {
             return e;
         }
     }
+    static readonly System.Reflection.FieldInfo spinField=HarmonyLib.AccessTools.Field(typeof(MinigunBehaviour),"rotation");
+    static readonly System.Reflection.FieldInfo sawField=HarmonyLib.AccessTools.Field(typeof(ChainsawBehaviour),"rotationSpeed");
     float nextEffects;
     uint effectSerial;
     void PublishEffects(){
@@ -62,11 +65,14 @@ public sealed partial class Link {
             using(var ms=new MemoryStream())
             using(var w=new BinaryWriter(ms)){
                 w.Write(item.id);
+                w.Write(item.minigun?Safe(Convert.ToSingle(spinField.GetValue(item.minigun)),1000000):0f);
+                w.Write(item.saw?Safe(item.saw.CurrentSpeed,100000):0f);
+                w.Write(item.sword && item.sword.SpellChargeGlow?Safe(item.sword.SpellChargeGlow.localScale.x,1000):0f);
                 foreach(var d in item.devices)if(d.kind==6)Unit(w,d.target?d.Progress():0);
                 Unit(w,e.jet && e.jet.PlasmaJet?e.jet.PlasmaJet.color.a:0);
                 w.Write((byte)e.sprites.Length);
                 foreach(var s in e.sprites){
-                    w.Write(s && s.enabled && s.gameObject.activeInHierarchy && s.transform.IsChildOf(item.root.transform));
+                    w.Write(s && s.enabled && s.gameObject.activeInHierarchy && (item.asset.StartsWith("@") || s.transform.IsChildOf(item.root.transform)));
                     Color32 c=s?s.color:Color.clear;w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
                     w.Write(s?s.sortingOrder:0);
                 }
@@ -82,8 +88,10 @@ public sealed partial class Link {
                 }
                 w.Write((byte)e.sounds.Length);
                 foreach(var a in e.sounds){
-                    w.Write(a && a.loop && a.isPlaying);Unit(w,a?a.volume:0);w.Write(a?Safe(a.pitch,3):1);
+                    bool loop=a && a.loop && a.clip && a.isPlaying;
+                    w.Write(loop);Unit(w,a?a.volume:0);w.Write(a?Safe(a.pitch,3):1);
                 }
+
                 w.Write((byte)e.wheels.Length);
                 foreach(var wheel in e.wheels){w.Write(wheel && wheel.ShouldRotate);w.Write(wheel?Safe(wheel.RotationSpeedTarget,100000):0);}
                 w.Write((byte)e.anim.Length);
@@ -158,6 +166,11 @@ public sealed partial class Link {
             r.BaseStream.Position=0;e.deferred=r.ReadBytes((int)r.BaseStream.Length);return;
         }
         e.deferred=null;
+        float barrelSpin=Wire.Number(r,1000000);
+        if(item.minigun)spinField.SetValue(item.minigun,barrelSpin);
+        float speedSaw=Wire.Number(r,100000),glow=Wire.Number(r,1000);
+        if(item.saw)sawField.SetValue(item.saw,speedSaw);
+        if(item.sword && item.sword.SpellChargeGlow)item.sword.SpellChargeGlow.localScale=new Vector3(glow,glow,1);
         foreach(var d in item.devices)if(d.kind==6){
             d.progress=r.ReadByte()/255f;
             if(!d.pending && d.value==1)d.UpdateFlame(d.progress);
@@ -191,7 +204,10 @@ public sealed partial class Link {
         if(r.ReadByte()!=e.sounds.Length)return;
         foreach(var a in e.sounds){
             bool playing=r.ReadBoolean();float volume=r.ReadByte()/255f,pitch=Wire.Number(r,3);
-            if(!a || !a.loop || !a.clip || !a.isActiveAndEnabled)continue;
+            if(!a || !a.gameObject.activeInHierarchy)continue;
+            if(playing && item.minigun && a==item.minigun.RattleAudioSource){if(a.clip!=item.minigun.BarrelLoop)a.clip=item.minigun.BarrelLoop;a.loop=true;}
+            if(!a.loop || !a.clip)continue;
+            if(playing && !a.enabled)a.enabled=true;
             a.volume=volume;a.pitch=pitch;if(playing && !a.isPlaying)a.Play();else if(!playing && a.isPlaying)a.Stop();
         }
         if(r.ReadByte()!=e.wheels.Length)return;
@@ -249,4 +265,3 @@ public sealed partial class Link {
     }
 }
 }
-

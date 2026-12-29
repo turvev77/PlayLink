@@ -44,7 +44,10 @@ public sealed partial class Link {
     static void RecordTracer(LineRenderer __result){
         if(self && self.host && __result && self.traces.Count<64)self.traces.Add(__result);
     }
+    float traceTime;
     void PublishTraces(){
+        if(Now<traceTime)return;
+        traceTime=Now+.024f;
         for(int i=traces.Count-1;i>=0;i--){
             var line=traces[i];
             if(!line || !line.gameObject.activeInHierarchy || line.positionCount<2){traces.RemoveAt(i);continue;}
@@ -78,6 +81,19 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
+        if(kind==15){
+            Item owner;if(!world.TryGetValue(id,out owner) || index>=owner.guns.Length)return;
+            var weapon=owner.guns[index];
+            if(weapon)StartCoroutine(PlayShell(weapon,end,size));
+            return;
+        }
+        if(kind==13 || kind==14){
+            var rb=ResolveBody(id,index);if(!rb)return;
+            var machine=rb.GetComponent<MachineGunBehaviour>();var sword=rb.GetComponent<ExcaliburBehaviour>();
+            if(kind==13 && machine && machine.Effect)machine.Effect.Play();
+            if(kind==14 && sword && sword.SpellChargeParticleSystem)sword.SpellChargeParticleSystem.Emit(12);
+            return;
+        }
         if(kind==10){
             var empAsset=Allowed("EMP Generator",true);
             var emp=empAsset?empAsset.Prefab.GetComponentInChildren<EMPBehaviour>(true):null;
@@ -95,7 +111,7 @@ public sealed partial class Link {
             }
             return;
         }
-        if(kind==12){ShowVisual(index,pos,end,size);return;}
+        if(kind==12){ShowVisual(index,pos,end,size,id);return;}
         if(kind==8){
             var asset=Allowed(index==1?"Fusion Bomb":"Atom Bomb",true);
             var atom=asset?asset.Prefab.GetComponentInChildren<AtomBombBehaviour>(true):null;
@@ -118,14 +134,9 @@ public sealed partial class Link {
         if(kind==5 || kind==6 || kind==7){
             Item item;if(!world.TryGetValue(id,out item))return;
             if(kind==6){
-                var gun=item.gun;if(!gun)return;
-                if(gun.MuzzleFlashEffectOverride){
-                    var effect=Instantiate(gun.MuzzleFlashEffectOverride,pos,Quaternion.identity);
-                    effect.transform.right=end;
-                }else{
-                    var flash=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"flash").GetValue(gun) as ParticleSystem;
-                    if(flash)flash.Play(true);else StartCoroutine(FlashAfterStart(gun));
-                }
+                if(index>=item.guns.Length)return;
+                var gun=item.guns[index];if(!gun)return;
+                if(item.fx.created==Time.frameCount)StartCoroutine(FlashAfterStart(gun));else PlayMuzzle(gun);
             }else if(item.bomb){
                 var prefab=kind==7?item.bomb.UnderwaterVFXOverride:item.bomb.VFXOverride;
                 if(prefab)Instantiate(prefab,pos,Quaternion.identity);
@@ -150,16 +161,19 @@ public sealed partial class Link {
         var update=HarmonyLib.AccessTools.Method(typeof(NewAtomBombExplosionBehaviour),"Update");
         while(shock && shock.gameObject.activeInHierarchy){update.Invoke(shock,null);yield return null;}
     }
+    System.Collections.IEnumerator PlayShell(FirearmBehaviour gun,Vector2 velocity,float rotation){
+        yield return null;
+        if(!gun || !Guest)yield break;
+        var casing=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"bulletCasing").GetValue(gun) as ParticleSystem;
+        if(casing)casing.Emit(new ParticleSystem.EmitParams{position=gun.CasingPosition,rotation=rotation,velocity=velocity},1);
+    }
     System.Collections.IEnumerator FlashAfterStart(FirearmBehaviour gun){
         yield return null;
-        if(!gun)yield break;
-        var flash=HarmonyLib.AccessTools.Field(typeof(FirearmBehaviour),"flash").GetValue(gun) as ParticleSystem;
-        if(flash)flash.Play(true);
+        if(gun)PlayMuzzle(gun);
     }
     System.Collections.IEnumerator ReturnTracer(BulletTracerPool pool,GameObject go){
-        yield return null;
+        yield return new WaitForSecondsRealtime(.035f);
         if(pool && go && go.activeSelf)pool.Return(go);
     }
 }
 }
-

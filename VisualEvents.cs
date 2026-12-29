@@ -15,13 +15,13 @@ public sealed partial class Link {
         "Slime Splat","Glow gas","EnergySwordClash","Tank muzzle flash Variant","RigidifyMuzzleFlash Variant",
         "HealGunMuzzleflash","LavaImpact","FuseBlown","Big muzzle flash Variant","BloodExplosion","Alien Blood Explosion Variant",
         "FireworksBurst1","FireworksBurst2","FireworksBurst3","FireworksBurst4","FireworksBurst5","FireworksBurst6",
-        "FireworksBurst7","FireworksBurst8","FireworksBurst9","FireworksBurst10","FireworksBurst11","FireworksBurst12"
+        "FireworksBurst7","FireworksBurst8","FireworksBurst9","FireworksBurst10","FireworksBurst11","FireworksBurst12","Spike Repeater Muzzleflash"
     };
     readonly GameObject[] visualPrefabs=new GameObject[visualNames.Length];
     float rescanAt;
     void PatchVisuals(){
         var targets=new[]{
-            "AcceleratorBoltBehaviour.OnHit","EnergySwordBladeClashBehaviour.OnCollisionEnter2D","FireballBehaviour.OnCollisionEnter2D",
+            "FirearmBehaviour.Shoot","AcceleratorGunBehaviour.SpawnProjectile","BlasterBehaviour.Shoot","LaserTurretBehaviour.Shoot","RocketLauncherBehaviour.Use","ExcaliburBehaviour.CastSpell","GorseDroolingBehaviour.Fire","AcceleratorBoltBehaviour.OnHit","EnergySwordBladeClashBehaviour.OnCollisionEnter2D","FireballBehaviour.OnCollisionEnter2D",
             "IonBoltBehaviour.DoHitCheck","IonBoltBehaviour.<Awake>b__14_0","LavaBehaviour.DoSplash",
             "PowerHammerBehaviour.OnCollisionEnter2D","AndroidSparkCreator.FixedUpdate","BlasterboltBehaviour.Impact",
             "DamagableMachineryBehaviour.OnEMPHit","DamagableMachineryBehaviour.Update","DamagableMachineryBehaviour.ActOnDamage",
@@ -45,10 +45,16 @@ public sealed partial class Link {
             }catch(Exception e){Trace("visual hook "+name+" "+e.Message);}
         }
     }
-    static IEnumerable<CodeInstruction> VisualCalls(IEnumerable<CodeInstruction> code){
+    static IEnumerable<CodeInstruction> VisualCalls(IEnumerable<CodeInstruction> code,MethodBase __originalMethod){
         foreach(var ins in code){
             var method=ins.operand as MethodInfo;
-            if(ins.opcode==OpCodes.Call && method!=null && method.Name=="Instantiate" &&
+            if(__originalMethod.DeclaringType==typeof(FirearmBehaviour)){
+                if(method!=null && method.DeclaringType==typeof(ParticleSystem) && method.Name=="Emit" &&
+                    method.GetParameters().Length==2 && method.GetParameters()[0].ParameterType==typeof(ParticleSystem.EmitParams)){
+                    yield return new CodeInstruction(OpCodes.Ldarg_0);
+                    ins.opcode=OpCodes.Call;ins.operand=AccessTools.Method(typeof(Link),"EmitShell");
+                }
+            }else if(ins.opcode==OpCodes.Call && method!=null && method.Name=="Instantiate" &&
                 method.DeclaringType==typeof(UnityEngine.Object) && method.ReturnType==typeof(GameObject)){
                 var args=method.GetParameters().Select(x=>x.ParameterType).ToArray();
                 if(args.SequenceEqual(new[]{typeof(GameObject),typeof(Vector3),typeof(Quaternion)}))ins.operand=AccessTools.Method(typeof(Link),"SpawnVisual");
@@ -56,6 +62,14 @@ public sealed partial class Link {
             }
             yield return ins;
         }
+    }
+    static void EmitShell(ParticleSystem system,ParticleSystem.EmitParams emission,int count,FirearmBehaviour gun){
+        system.Emit(emission,count);
+        if(!self || !self.host || self.peers.Count==0)return;
+        Item item;
+        if(!self.audioOwners.TryGetValue(gun.transform.root.gameObject,out item))return;
+        int slot=Array.IndexOf(item.guns,gun);
+        if(slot>=0)Burst(15,emission.position,emission.velocity,item.id,slot,emission.rotation);
     }
     static GameObject SpawnVisual(GameObject prefab,Vector3 position,Quaternion rotation){
         var go=Instantiate(prefab,position,rotation);ObserveVisual(prefab,go);return go;
@@ -65,14 +79,20 @@ public sealed partial class Link {
     }
     static void ObserveVisual(GameObject prefab,GameObject go){
         if(!self || !self.host || !go || !prefab)return;
-        int index=Array.IndexOf(visualNames,prefab.name);if(index<0)return;
+        int index=Array.IndexOf(visualNames,prefab.name);
+        if(index<0){if(go.GetComponentInChildren<Rigidbody2D>(true))self.TrackSecondary(prefab,go);
+            else self.StartFlight(prefab,go);return;}
         self.StartCoroutine(self.VisualPose(go,index));
     }
     System.Collections.IEnumerator VisualPose(GameObject go,int index){
         yield return null;
-        if(host && go)Burst(12,go.transform.position,go.transform.lossyScale,0,index,go.transform.eulerAngles.z);
+        if(!go)yield break;
+        int tint=0;
+        var blood=go.GetComponentInChildren<BloodExplosionBehaviour>(true);
+        if(blood && bloodColors.TryGetValue(blood,out tint))bloodColors.Remove(blood);
+        if(host)Burst(12,go.transform.position,go.transform.lossyScale,tint,index,go.transform.eulerAngles.z);
     }
-    void ShowVisual(int index,Vector2 position,Vector2 scale,float angle){
+    void ShowVisual(int index,Vector2 position,Vector2 scale,float angle,int tint=0){
         if(index<0 || index>=visualNames.Length || Mathf.Abs(scale.x)>100 || Mathf.Abs(scale.y)>100)return;
         if(!visualPrefabs[index] && Now>=rescanAt){
             rescanAt=Now+5;
@@ -89,14 +109,21 @@ public sealed partial class Link {
         var copy=Instantiate(prefab,position,Quaternion.Euler(0,0,angle));
         foreach(var component in copy.GetComponentsInChildren<MonoBehaviour>(true))
             if(component is ExplosiveBehaviour || component is OnlyExplosionBehaviour || component is BloodExplosionBehaviour)component.enabled=false;
+        var poolHelper=copy.GetComponentInChildren<PoolableParticleSystemHelper>(true);
+        if(poolHelper){
+            Destroy(poolHelper);
+            var particles=copy.GetComponentInChildren<ParticleSystem>(true);
+            if(particles){var main=particles.main;main.stopAction=ParticleSystemStopAction.None;particles.Play(true);}
+        }
+        var blood=copy.GetComponentInChildren<BloodExplosionBehaviour>(true);
+        if(blood && tint!=0)blood.SetColor(new Color32((byte)tint,(byte)(tint>>8),(byte)(tint>>16),(byte)(tint>>24)));
         copy.transform.localScale=new Vector3(scale.x,scale.y,copy.transform.localScale.z);
         Destroy(copy,15);
     }
     static bool VisualScript(MonoBehaviour b){
-        return b is ExplosionSoundBehviour || b is ActivateIfFancyEffects || b is DeleteAfterTime ||
+        return b is PoolableParticleSystemHelper || b is ExplosionSoundBehviour || b is ActivateIfFancyEffects || b is DeleteAfterTime ||
             b is AudioSourceTimeScaleBehaviour || b is ExplosiveBehaviour || b is OnlyExplosionBehaviour ||
             b is BloodExplosionBehaviour || b is FancyBloodSplatController || b is Optout;
     }
 }
 }
-

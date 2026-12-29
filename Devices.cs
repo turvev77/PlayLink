@@ -108,11 +108,13 @@ public sealed partial class Link {
     void BindDevices(Item item){
         item.devices=item.root.GetComponentsInChildren<MonoBehaviour>(true).Select(Device.Bind).Where(d=>d!=null).Take(64).ToArray();
         item.bomb=item.root.GetComponentInChildren<ExplosiveBehaviour>(true);
-        item.gun=item.root.GetComponentInChildren<FirearmBehaviour>(true);
-        if(item.gun && !item.gun.Phys){
-            var parent=item.gun.GetComponentInParent<PhysicalBehaviour>();
-            if(parent)item.gun.Phys=parent;
-        }
+        audioOwners[item.root]=item;
+        item.minigun=item.root.GetComponentInChildren<MinigunBehaviour>(true);
+        item.saw=item.root.GetComponentInChildren<ChainsawBehaviour>(true);
+        item.sword=item.root.GetComponentInChildren<ExcaliburBehaviour>(true);
+        item.guns=item.root.GetComponentsInChildren<FirearmBehaviour>(true).Take(128).ToArray();
+        item.shots=new UnityEngine.Events.UnityAction[item.guns.Length];
+        foreach(var gun in item.guns)if(!gun.Phys)gun.Phys=gun.GetComponentInParent<PhysicalBehaviour>();
         if(!host){foreach(var d in item.devices)replicas.Add(d.target);return;}
         var bomb=item.bomb;
         if(bomb && (bomb.VFXOverride || bomb.UnderwaterVFXOverride)){
@@ -125,17 +127,18 @@ public sealed partial class Link {
             };
             bomb.OnExplode.AddListener(item.blast);
         }
-        var gun=item.gun;
-        if(gun){
+        for(int i=0;i<item.guns.Length;i++){
+            int slot=i;var gun=item.guns[i];
             if(gun.OnFire==null)gun.OnFire=new UnityEngine.Events.UnityEvent();
-            item.shot=()=>{if(gun)Burst(6,gun.BarrelPosition,gun.BarrelDirection,item.id);};
-            gun.OnFire.AddListener(item.shot);
+            item.shots[i]=()=>{if(gun)Burst(6,gun.BarrelPosition,gun.BarrelDirection,item.id,slot);};
+            gun.OnFire.AddListener(item.shots[i]);
         }
     }
     void DetachDevices(Item item){
         foreach(var d in item.devices)replicas.Remove(d.target);
         if(item.bomb && item.blast!=null)item.bomb.OnExplode.RemoveListener(item.blast);
-        if(item.gun && item.shot!=null)item.gun.OnFire.RemoveListener(item.shot);
+        audioOwners.Remove(item.root);
+        for(int i=0;i<item.guns.Length;i++)if(item.guns[i] && item.shots[i]!=null)item.guns[i].OnFire.RemoveListener(item.shots[i]);
     }
     void PublishDevices(){
         foreach(var item in world.Values){
@@ -158,4 +161,3 @@ public sealed partial class Link {
     }
 }
 }
-

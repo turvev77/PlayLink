@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.17")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.18")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -20,6 +20,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public float retryAt,queueStart;public bool congested;
         public float rateAt,upRate,downRate;public long lastTx,lastRx;
         public long txBytes,rxBytes;public int drops,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
+        public PhysicalBehaviour usingBody;public float useUntil,nextClear;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
         public Rigidbody2D held;public HingeJoint2D grip;public Rigidbody2D hand;public bool holdingAngle;public float turn,clockAt,nextGreeting;public int missingChecks;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
@@ -49,7 +50,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(SteamworksInitialiser),"OnDestroy","SteamDestroy",Type.EmptyTypes);
             Patch(typeof(SceneSwitchBehaviour),"Switch","Switching",Type.EmptyTypes);
             Patch(typeof(Global),"ClosePauseMenu","ResumeInput",Type.EmptyTypes);
-            PatchVanilla();PatchEffects();PatchDevices();
+            PatchVanilla();PatchEffects();PatchDevices();PatchEvents();
             PatchChatKeys();
 
             Logger.LogInfo("PPGO ready. Multiplayer / game "+GameInfo.Version);
@@ -68,7 +69,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         return false;
     }
-    void OnDestroy(){if(pointerIcon)Destroy(pointerIcon);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
+    void OnDestroy(){if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);if(pointerIcon)Destroy(pointerIcon);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
     bool quitting;
     static bool SteamDestroy(SteamworksInitialiser __instance){
         if(!self || self.quitting)return true;
@@ -160,7 +161,7 @@ public sealed partial class Link : BaseUnityPlugin {
         else p.queueStart=Now;
     }
     void Permissions(Peer p){
-        if(!p.edit)Release(p);
+        if(!p.edit){p.usingBody=null;Release(p);}
         if(!p.spawn)p.build=null;
         if(p.ready)Send(p,Op.Permissions,w=>{w.Write(p.edit);w.Write(p.spawn);w.Write(p.delete);});
     }
@@ -170,6 +171,7 @@ public sealed partial class Link : BaseUnityPlugin {
     void Update(){
         try{
             if(quitting)return;
+            BindContinuous();
             ChatTick();
             MenuTick();
             RoomUpdate();
@@ -222,7 +224,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.17 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.18 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -231,12 +233,12 @@ public sealed partial class Link : BaseUnityPlugin {
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
                 if(!Valid(v))v=Vector2.zero;
-                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);},true);
+                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);w.Write(usingKey);},true);
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
                 if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f);Frames();}
-                PublishDetails();
+                PublishFlights();PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
     }
@@ -310,6 +312,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 p.blendTime=Mathf.Clamp(Now-p.lastPointer,0.018f,0.062f);
                 p.cursorSeq=seq;p.pointer=next;p.lastPointer=Now;
                 bool down=r.ReadBoolean();p.turn=Wire.Number(r,10000);
+                if(r.ReadBoolean() && p.usingBody && Now<p.useUntil)p.useUntil=Now+.45f;
                 if(!down && host && p.held && Now-p.nextRelease>0)Release(p);
                 return;
             case Op.Chat:
@@ -330,6 +333,7 @@ public sealed partial class Link : BaseUnityPlugin {
             if(op==Op.Blueprint){ReadBuild(p,r);return;}
             if(op==Op.Sync){if(Now>=p.nextSync)Sync(p);return;}
             if(++p.actions>64){p.drops++;return;}
+            if(op==Op.Clear){RequestClear(p);return;}
             if(op==Op.Cable){if(p.edit)ReceiveCables(r,p);return;}
             if(op==Op.Spawn){
                 string asset=Wire.Str(r,160);bool flip=r.ReadBoolean();Vector2 pos=ReadPos(r);
@@ -342,4 +346,3 @@ public sealed partial class Link : BaseUnityPlugin {
     }
 }
 }
-

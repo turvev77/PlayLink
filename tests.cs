@@ -14,6 +14,17 @@ class ProtocolTests {
     static void Main(){
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight}){
+            var packet=Wire.Pack(op,42);
+            Check(Wire.Header(Reader(packet),out key)==op && key==42);
+            packet[2]=13;
+            Reject(()=>Wire.Header(Reader(packet),out key));
+        }
+        var unknown=Wire.Pack(Op.Heart,42);unknown[3]=255;
+        Reject(()=>Wire.Header(Reader(unknown),out key));
+        var hold=Wire.Pack(Op.Action,42,w=>{w.Write((byte)Act.Hold);w.Write(5f);w.Write(-8f);});
+        var command=Reader(hold);
+        Check(Wire.Header(command,out key)==Op.Action && command.ReadByte()==(byte)Act.Hold && Wire.Number(command)==5 && Wire.Number(command)==-8);
         var mark=Wire.Pack(Op.Mark,555,w=>{w.Write(900);w.Write((byte)127);w.Write(new byte[40*21]);});
         Check(mark.Length==857 && mark.Length<=Wire.MaxPacket);
         var mr=Reader(mark);
@@ -77,6 +88,7 @@ class ProtocolTests {
         Console.WriteLine("Passed: "+checks);
     }
 }
+
 
 
 

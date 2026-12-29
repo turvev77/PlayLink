@@ -1,0 +1,141 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using HarmonyLib;
+namespace PPGO {
+public sealed partial class Link {
+    bool usingKey;
+    ContinuousActivationBehaviour continuous;
+    void BindContinuous(){
+        if(!host || !Global.main || continuous==ContinuousActivationBehaviour.Instance)return;
+        if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);
+        continuous=ContinuousActivationBehaviour.Instance;
+        if(continuous)continuous.OnContinuousUpdate.AddListener(HeldUpdate);
+    }
+    void HeldUpdate(float dt){
+        if(!host || !scene || scene.Paused || peers.Count==0)return;
+        foreach(var p in peers.ToArray()){
+            var body=p.usingBody;
+            if(!body || !p.edit || Now>p.useUntil || !body.isActiveAndEnabled || !body.Selectable){
+                p.usingBody=null;continue;
+            }
+            var activation=new ActivationPropagation(true,0,null);
+            Utils.Activations.SendContinuous(activation,body);
+            body.gameObject.BroadcastMessage("UseContinuous",activation,SendMessageOptions.DontRequireReceiver);
+        }
+    }
+    void PatchEvents(){
+        EffectHook(typeof(ClearButtonBehaviour),"ClearEverything","ClearClick");
+        EffectHook(typeof(BloodExplosionBehaviour),"SetColor","BloodTint",typeof(Color));
+        EffectHook(typeof(AudioSource),"PlayOneShot","PlayedClip",typeof(AudioClip),typeof(float));
+        EffectHook(typeof(AudioSource),"Play","PlayedSource");
+        EffectHook(typeof(MachineGunBehaviour),"Shoot","MachineFlash");
+        EffectHook(typeof(ExcaliburBehaviour),"Use","SwordStart",typeof(ActivationPropagation));
+        EffectHook(typeof(ObjectPoolBehaviour),"Return","BeforeReturn",typeof(GameObject));
+        foreach(var type in new[]{typeof(DestroyableBehaviour),typeof(VaseBehaviour)}){
+            var method=AccessTools.DeclaredMethod(type,"OnDebrisCreated");
+            if(method!=null)hooks.Patch(method,null,new HarmonyMethod(typeof(Link),"DebrisCreated"));
+        }
+    }
+    static void MachineFlash(MachineGunBehaviour __instance){
+        if(!self || !self.host || !__instance || !__instance.enabled)return;
+        int id,index;
+        if(self.Address(__instance.GetComponent<Rigidbody2D>(),out id,out index) && id!=0)
+            Burst(13,__instance.transform.position,Vector2.zero,id,index);
+    }
+    static void SwordStart(ExcaliburBehaviour __instance,bool ___performingSpell){
+        if(!self || !self.host || ___performingSpell)return;
+        int id,index;
+        if(self.Address(__instance.GetComponent<Rigidbody2D>(),out id,out index) && id!=0)
+            Burst(14,__instance.transform.position,Vector2.zero,id,index);
+    }
+    static bool ClearClick(){
+        if(!self || !self.Active)return true;
+        if(self.host){self.AnnounceClear();return true;}
+        var p=self.peers[0];
+        if(p.ready)self.Send(p,Op.Clear);
+        return false;
+    }
+    void RequestClear(Peer p){
+        if(!p.ready || Now<p.nextClear)return;
+        var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
+        if(!button)return;
+        p.nextClear=Now+2;
+        AccessTools.Method(typeof(ClearButtonBehaviour),"ClearEverything").Invoke(button,null);
+    }
+    void AnnounceClear(){
+        foreach(var p in peers){p.usingBody=null;Release(p);p.build=null;p.sentWires.Clear();}
+        All(Op.Clear);nextBlueprint=0;scanAt=Now+.15f;
+    }
+    void ClearReplica(){
+        var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
+        if(button)scene.ClearMap(button.ToRemove,false);
+        ClearWorld();NotificationControllerBehaviour.Show("Cleared chamber");
+    }
+    readonly Dictionary<GameObject,Item> audioOwners=new Dictionary<GameObject,Item>();
+    static readonly Dictionary<Type,FieldInfo[]> clipFields=new Dictionary<Type,FieldInfo[]>();
+    static IEnumerable<AudioClip> Clips(GameObject root){
+        foreach(var source in root.GetComponentsInChildren<AudioSource>(true))if(source.clip)yield return source.clip;
+        foreach(var c in root.GetComponentsInChildren<MonoBehaviour>(true)){
+            if(!c)continue;
+            var t=c.GetType();FieldInfo[] fields;
+            if(!clipFields.TryGetValue(t,out fields))clipFields[t]=fields=t.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)
+                .Where(f=>f.FieldType==typeof(AudioClip)||f.FieldType==typeof(AudioClip[])).ToArray();
+            foreach(var field in fields){
+                var value=field.GetValue(c);var one=value as AudioClip;
+                if(one)yield return one;
+                var list=value as AudioClip[];if(list!=null)foreach(var clip in list)if(clip)yield return clip;
+            }
+        }
+    }
+    static void PlayedClip(AudioSource __instance,AudioClip __0,float __1){
+        if(!self || !self.host || !__instance || !__instance.isActiveAndEnabled || !__0 || self.peers.Count==0)return;
+        try{self.EmitSound(__instance,__0,__1);}catch(Exception e){self.Trace("sound "+e.Message);}
+    }
+    static void PlayedSource(AudioSource __instance){
+        if(self && self.host && __instance && !__instance.loop)PlayedClip(__instance,__instance.clip,1);
+    }
+    float soundWindow;int soundCount;
+    void EmitSound(AudioSource source,AudioClip clip,float volume){
+        Item item=null;
+        for(var t=source.transform;t;t=t.parent)if(audioOwners.TryGetValue(t.gameObject,out item))break;
+        if(item==null || !item.root)return;
+        if(Now>=soundWindow){soundWindow=Now+.1f;soundCount=0;}
+        if(soundCount>=18)return;
+        var all=item.root.GetComponentsInChildren<AudioSource>(true);
+        int slot=Array.IndexOf(all,source);if(slot<0 || slot>254 || clip.name.Length>128)return;
+        soundCount++;
+        All(Op.Audio,w=>{w.Write(item.id);w.Write((byte)slot);w.Write(clip.name);w.Write(Safe(volume,3));w.Write(Safe(source.volume,1));w.Write(Safe(source.pitch,3));});
+    }
+    void ReadSound(BinaryReader r){
+        Item item;if(!world.TryGetValue(r.ReadInt32(),out item)||!item.root)return;
+        int slot=r.ReadByte();var name=Wire.Str(r,128);float gain=Wire.Number(r,3),volume=Wire.Number(r,1),pitch=Wire.Number(r,3);
+        if(item.fx.created==Time.frameCount)StartCoroutine(DelayedSound(item,slot,name,gain,volume,pitch));
+        else LocalSound(item,slot,name,gain,volume,pitch);
+    }
+    System.Collections.IEnumerator DelayedSound(Item item,int slot,string name,float gain,float volume,float pitch){
+        yield return null;
+        if(Guest && item.root)LocalSound(item,slot,name,gain,volume,pitch);
+    }
+    AudioClip SoundClip(Item item,string name){
+        if(item.fx.clipsByName==null){
+            item.fx.clipsByName=new Dictionary<string,AudioClip>();
+            foreach(var clip in Clips(item.root))item.fx.clipsByName[clip.name]=clip;
+        }
+        AudioClip sound;
+        if(item.fx.clipsByName.TryGetValue(name,out sound))return sound;
+        return null;
+    }
+    void LocalSound(Item item,int slot,string name,float gain,float volume,float pitch){
+        var sound=SoundClip(item,name);if(!sound)return;
+        var sources=item.root.GetComponentsInChildren<AudioSource>(true);
+        if(slot>=sources.Length || !sources[slot].gameObject.activeInHierarchy)return;
+        var source=sources[slot];
+        if(!source.enabled)source.enabled=true;
+        source.volume=Mathf.Clamp01(volume);source.pitch=pitch;source.PlayOneShot(sound,Mathf.Max(0,gain));
+    }
+}
+}
