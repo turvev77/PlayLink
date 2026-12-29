@@ -25,9 +25,10 @@ public sealed partial class Link {
         if(available.Length==0){
             var empty=Choice(ru?"Нет доступных комнат":"No games found",0,()=>{});empty.interactable=false;list.Add(empty);
         }
-        if(available.Length>4)list.Add(Choice(ru?"Далее":"Next",-200,()=>RoomsList(page+1)));
-        list.Add(Choice(ru?"Обновить":"Refresh",-250,()=>RoomsList(0)));
-        list.Add(Choice(ru?"Назад":"Back",-300,()=>ShowNetwork(true)));
+        if(page>0)list.Add(Choice(ru?"Предыдущая страница":"Previous page",-200,()=>RoomsList(page-1)));
+        if((page+1)*4<available.Length)list.Add(Choice(ru?"Следующая страница":"Next page",-50*list.Count,()=>RoomsList(page+1)));
+        list.Add(Choice(ru?"Обновить":"Refresh",-50*list.Count-25,()=>RoomsList(0)));
+        list.Add(Choice(ru?"Назад":"Back",-50*list.Count-25,()=>ShowNetwork(true)));
         browser=list.ToArray();
     }
     float findMenuAt;
@@ -37,7 +38,10 @@ public sealed partial class Link {
         b.onClick=new Button.ButtonClickedEvent();b.onClick.AddListener(click);
         var text=b.GetComponent("TextMeshProUGUI");
         if(text)text.GetType().GetProperty("text").SetValue(text,label,null);
-        var rect=(RectTransform)b.transform;rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,480);
+        var rect=(RectTransform)b.transform;
+        float left=rect.localPosition.x-rect.rect.width*rect.pivot.x;
+        rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,480);
+        var location=rect.localPosition;location.x=left+480*rect.pivot.x;rect.localPosition=location;
         return b;
     }
     void ShowNetwork(bool show){
@@ -59,9 +63,12 @@ public sealed partial class Link {
         if(Now<findMenuAt)return;findMenuAt=Now+.5f;
         play=FindObjectsOfType<Button>().FirstOrDefault(b=>b.name=="Play" && b.transform.parent && b.transform.parent.name=="Menu");
         if(!play)return;
+        browser=null;submenu=false;
         original=play.transform.parent.GetComponentsInChildren<Button>().Where(b=>b.transform.parent==play.transform.parent).ToArray();
         foreach(var b in original)b.transform.localPosition+=Vector3.up*(b==play?25:-25);
-        ru=Application.systemLanguage==SystemLanguage.Russian;
+        var caption=play.GetComponent("TextMeshProUGUI");
+        var label=caption?(string)caption.GetType().GetProperty("text").GetValue(caption,null):"";
+        ru=string.IsNullOrEmpty(label)?Application.systemLanguage==SystemLanguage.Russian:label.Any(c=>c>='А' && c<='я');
         network=Choice(ru?"Сетевая игра":"Multiplayer",-50,()=>ShowNetwork(true));
         sub=new[]{
             Choice(ru?"Создать комнату":"Host game",0,()=>{ShowNetwork(false);play.onClick.Invoke();pickingMap=true;}),

@@ -17,7 +17,7 @@ public sealed partial class Link {
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.1.12 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.1.13 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
@@ -50,3 +50,4 @@ public sealed partial class Link {
     }
 }
 }
+

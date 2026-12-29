@@ -6,7 +6,7 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     class Build {
-        public byte[] buffer;public int used;
+        public byte[] buffer;public int used;public float expires;
         public List<Edge> edges=new List<Edge>();
         public string digest;
         public Vector2 pos;
@@ -59,17 +59,17 @@ public sealed partial class Link {
                 if(e.other!=Guid.Empty && !ids.TryGetValue(e.other,out target)){Log("Не найдена деталь соединения");return;}
                 target=e.other==Guid.Empty?new Endpoint{index=-1,path=""}:ids[e.other];
                 w.Write(e.kind);w.Write(e.from.index);w.Write(e.from.path);w.Write(target.index);w.Write(target.path);
-                WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);
+                WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);w.Write(e.color.r);w.Write(e.color.g);w.Write(e.color.b);w.Write(e.color.a);w.Write(e.hidden);
             }
-            byte[] data=stream.ToArray();if(data.Length>2097152)return;
+            byte[] data=stream.ToArray();if(data.Length>2097152){Log("Постройка больше 2 МиБ");return;}
             for(int i=0;i<data.Length;i+=1040){
                 int offset=i;
-                Send(peers[0],Op.Blueprint,x=>{x.Write(offset);x.Write(data.Length);x.Write(data,offset,Math.Min(1040,data.Length-offset));});
+                if(!Send(peers[0],Op.Blueprint,x=>{x.Write(offset);x.Write(data.Length);x.Write(data,offset,Math.Min(1040,data.Length-offset));})){Log("Не удалось передать постройку");return;}
             }
         }
     }
     class Endpoint {public int index;public string path;}
-    class Edge {public int kind;public Endpoint from,to;public Guid other;public Vector2 a,b,visual;public float length,width;}
+    class Edge {public int kind;public Endpoint from,to;public Guid other;public Vector2 a,b,visual;public float length,width;public Color32 color;public bool hidden;}
     static T Field<T>(MonoBehaviourPrototype c,string name,T fallback){
         var fields=(System.Collections.IDictionary)HarmonyLib.AccessTools.Field(typeof(MonoBehaviourPrototype),"storedFields").GetValue(c);
         return fields!=null && fields[name] is T?(T)fields[name]:fallback;
@@ -85,9 +85,9 @@ public sealed partial class Link {
             Guid id=reference==null?Guid.Empty:(Guid)HarmonyLib.AccessTools.Field(reference.GetType(),"UniqueIdentity").GetValue(reference);
             int k=Array.IndexOf(savedKinds,c.Type);
             if(c.Type==typeof(UseWireBehaviour))k=(Field(c,"CanBreak",false)?12:9)+Field(c,"Channel",(ushort)0);
-            if(c.Type==typeof(SpringCableBehaviour))k=Field(c,"SpringStrength",2f)>2?8:7;
+            if(c.Type==typeof(SpringCableBehaviour))k=Field(c,"WireMaterialName","")=="DestructibleSpringCable"?15:Field(c,"SpringStrength",2f)>2?8:7;
             if(k<0)continue;
-            edges.Add(new Edge{from=point,other=id,kind=k,a=Field(c,k>=22?"LocalOffset":"currentAnchor",Vector2.zero),
+            edges.Add(new Edge{color=Field(c,"WireColor",Color.white),hidden=Field(c,"Invisible",false),from=point,other=id,kind=k,a=Field(c,k>=22?"LocalOffset":"currentAnchor",Vector2.zero),
                 b=Field(c,k>=22?"OtherLocalOffset":"currentConnectedAnchor",Vector2.zero),
                 visual=Field(c,"localRenderEndpoint",Vector2.zero),length=Field(c,"currentDistance",Field(c,"targetDistance",0f)),width=Field(c,"WireWidth",0f)});
         }
@@ -103,19 +103,19 @@ public sealed partial class Link {
         int offset=r.ReadInt32(),length=r.ReadInt32();
         if(!p.spawn || length<1 || length>2097152)return;
         if(offset==0){
-            if(Now<p.nextBuild)return;
+            if(Now<p.nextBuild){Send(p,Op.Feedback,w=>w.Write("Подождите перед следующей вставкой"));return;}
             p.nextBuild=Now+2;p.build=new Build{buffer=new byte[length]};
         }
         var plan=p.build;
         if(plan==null || plan.buffer.Length!=length || offset!=plan.used)return;
         int n=(int)(r.BaseStream.Length-r.BaseStream.Position);
         if(n!=Math.Min(1040,length-offset)){p.build=null;return;}
-        r.Read(plan.buffer,offset,n);plan.used+=n;
+        plan.expires=Now+15;r.Read(plan.buffer,offset,n);plan.used+=n;
         if(plan.used!=length)return;
         p.build=null;
         using(var input=new BinaryReader(new MemoryStream(plan.buffer))){
             plan.digest=Wire.Str(input,64);plan.pos=ReadPos(input);plan.flip=input.ReadBoolean();plan.total=input.ReadInt32();
-            if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count)return;
+            if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("На карте недостаточно места для постройки"));return;}
             for(int i=0;i<plan.total;i++){
                 var piece=new Piece{name=Wire.Str(input,200),pos=ReadPos(input),size=ReadPos(input),rotation=Wire.Number(input,1000000)};
                 int children=input.ReadInt32();if(children<0 || children>1024)return;
@@ -130,7 +130,7 @@ public sealed partial class Link {
             for(int i=0;i<edges;i++){
                 var e=new Edge{kind=input.ReadInt32(),from=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},
                     to=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},a=ReadPos(input),b=ReadPos(input),visual=ReadPos(input),
-                    length=Wire.Number(input,20000),width=Wire.Number(input,100)};
+                    length=Wire.Number(input,20000),width=Wire.Number(input,100),color=new Color32(input.ReadByte(),input.ReadByte(),input.ReadByte(),input.ReadByte()),hidden=input.ReadBoolean()};
                 if((uint)e.kind>=24 || (uint)e.from.index>=plan.total || e.to.index< -1 || e.to.index>=plan.total)return;
                 plan.edges.Add(e);
             }
@@ -181,7 +181,11 @@ public sealed partial class Link {
                     if(!other){if(b.flip)visual.x=-visual.x;visual+=b.pos;}
                     ((FixedJointWireBehaviour)wire).localRenderEndpoint=visual;
                 }
-                if(!wire)skipped++;else if(edge.width>0)wire.WireWidth=edge.width;
+                if(!wire)skipped++;
+                else{
+                    if(edge.width>0)wire.WireWidth=edge.width;
+                    wire.WireColor=edge.color;wire.Invisible=edge.hidden;
+                }
             }
         }
         RegisterBuild(roots,b);

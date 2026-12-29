@@ -4,6 +4,8 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     void PatchEffects(){
+        foreach(var method in new[]{"Decal","Clear"})
+            hooks.Patch(HarmonyLib.AccessTools.Method(typeof(DecalControllerBehaviour),method),null,new HarmonyLib.HarmonyMethod(typeof(Link),"MarkChanged"));
         EffectHook(typeof(AtomBombBehaviour),"Use","Atom",typeof(ActivationPropagation));
         EffectHook(typeof(SyringeExplosionBehaviour),"Start","Vapour");
         EffectHook(typeof(ExplosionCreator),"CreateFragmentationExplosion","Blast",typeof(ExplosionCreator.ExplosionParameters));

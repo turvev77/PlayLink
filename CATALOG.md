@@ -1,14 +1,14 @@
-# Проверка каталога 0.1.12 Alpha • People Playground 1.28.81
+# Проверка каталога 0.1.13 Alpha • People Playground 1.28.81
 
 Тест в отдельной копии без звука. Для каждого доступного предмета тест создаёт объект, вызывает одиночную активацию первого физического компонента и воспроизводит отправленные пакеты на копии в том же процессе. Через несколько кадров сравнивает имена видимых спрайтов и признаки эмиссии частиц. Компоненты Use перечислены для сигнатуры с ActivationPropagation. Учитываются и скрытые предметы.
 
-Из 305 записей совпали 278, различались 13. Для 11 сравнение не завершилось, включая уничтожаемые предметы. Два устаревших предмета вызвали ошибки игры. Один предмет заблокирован. В отдельном тесте на обеих сторонах созданы штатные эффекты атомного взрыва и облака из шприца.
+Из 305 записей совпали 279, различались 12. Для 11 сравнение не завершилось, включая уничтожаемые предметы. Два устаревших предмета вызвали ошибки игры. Один предмет заблокирован. В отдельной проверке при повторном получении снимка мира у гостя сохранились все 18 соединений. Сверены вариант следа взрыва, цвет крепления и три вида пружин. После выхода гостя в меню Steam остался доступен.
 
 Проверка одного кадра не подтверждает совпадение всех действий, цвета, звука, материалов, частиц во времени и физики. Случайные следы и остаточные частицы других тестов могут повлиять на результат. Для сетевой задержки и выхода через Quit нужна отдельная проверка с двумя клиентами Steam.
 
 ## Различия
 
-Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenade, Heatray, Human, Industrial Generator, Lightbulb, Machine Gun, Magnum Revolver, Revolver
+Car, Ceiling Turret, Floodlight, Gorse, Gorse Blood Flask, Grenade Launcher, Hammer, Hovercar, Human, I-Beam, Industrial Generator, Revolver
 
 ## Все предметы
 
@@ -32,10 +32,10 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Assault Rifle|Совпало|Обычный|3|0|FirearmBehaviour|
 |Atom Bomb|Нет сравнения|Обычный|2|0|AtomBombBehaviour|
 |Axe|Совпало|Обычный|2|0||
-|Balloon|Совпало|Обычный|1|2||
+|Balloon|Нет сравнения|Обычный|1|2||
 |Baseball Bat|Совпало|Обычный|1|0||
 |Battery|Совпало|Обычный|1|1|GeneratorBehaviour|
-|Bazooka|Различия|Обычный|1|8|UseEventTrigger, RocketLauncherBehaviour|
+|Bazooka|Совпало|Обычный|1|8|UseEventTrigger, RocketLauncherBehaviour|
 |Beam Repeater|Совпало|Обычный|3|6|BeamRepeaterBehaviour|
 |Beam Rifle|Совпало|Обычный|3|5|BeamformerBehaviour|
 |Bell|Совпало|Обычный|2|0|UniversalBellBehaviour|
@@ -70,7 +70,7 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Button|Совпало|Обычный|3|0||
 |Buzzer|Совпало|Обычный|2|0|BuzzerBehaviour|
 |Capacitor Attachment|Совпало|Обычный|1|0|BatteryAttachmentBehaviour|
-|Car|Совпало|Обычный|58|17|VehicleBehaviour, CarHornBehaviour, SingleFloodlightBehaviour, ExplosiveBehaviour|
+|Car|Различия|Обычный|58|17|VehicleBehaviour, CarHornBehaviour, SingleFloodlightBehaviour, ExplosiveBehaviour|
 |Cardiopulmonary Bypass Machine|Совпало|Обычный|11|0|CardiopulmonaryBypassMachineBehaviour|
 |Cathode light|Совпало|Обычный|3|0|CathodeLightBehaviour|
 |Ceiling Turret|Различия|Обычный|4|0|FirearmBehaviour|
@@ -95,7 +95,7 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Decoupler|Совпало|Обычный|2|4|UseEventTrigger|
 |Defibrillator|Совпало|Обычный|3|0|DefibrillatorBehaviour|
 |Detached 120mm Cannon|Совпало|Обычный|1|8|MachineGunBehaviour, UseEventTrigger|
-|Detached 30mm HEAT Cannon|Различия|Обычный|1|7|MachineGunBehaviour|
+|Detached 30mm HEAT Cannon|Совпало|Обычный|1|7|MachineGunBehaviour|
 |Detached Beam Cannon|Совпало|Обычный|2|0|BeamCannonBehaviour|
 |Detached Laser Cannon|Совпало|Обычный|1|6|BlasterBehaviour|
 |Detached Ray Cannon|Совпало|Обычный|2|6|RayCannonBehaviour|
@@ -115,15 +115,15 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Fire Extinguisher|Совпало|Обычный|2|0||
 |Fireproofing Syringe|Совпало|Обычный|1|0|FireproofSyringe|
 |Fireworks|Совпало|Обычный|2|1|FireworksBehaviour|
-|Flamethrower|Нет сравнения|Обычный|1|0||
+|Flamethrower|Совпало|Обычный|1|0||
 |Flashlight|Совпало|Обычный|2|0|SingleFloodlightBehaviour|
 |Flashlight Attachment|Совпало|Обычный|3|0|FlashlightAttachmentBehaviour|
 |Flask|Совпало|Обычный|2|0||
 |Flintlock Pistol|Совпало|Обычный|2|1|FirearmBehaviour, UseEventTrigger|
-|Floodlight|Совпало|Обычный|3|0|SingleFloodlightBehaviour|
+|Floodlight|Различия|Обычный|3|0|SingleFloodlightBehaviour|
 |Fluorescent Lamp|Совпало|Обычный|4|0|SingleFloodlightBehaviour|
 |Freeze Syringe|Совпало|Обычный|1|0|FreezeSyringe|
-|Freezeray|Различия|Обычный|10|6||
+|Freezeray|Совпало|Обычный|10|6||
 |Fusion Bomb|Нет сравнения|Обычный|4|0|AtomBombBehaviour|
 |G1 Submachine Gun|Совпало|Обычный|1|0|FirearmBehaviour|
 |Gate|Совпало|Обычный|4|0||
@@ -137,22 +137,22 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Giant Wooden Bowl|Совпало|Обычный|1|0||
 |Glass Pane|Нет сравнения|Обычный|1|0||
 |Gorse|Различия|Обычный|9|1||
-|Gorse Blood Flask|Совпало|Обычный|2|0||
+|Gorse Blood Flask|Различия|Обычный|2|0||
 |Green cathode light|Совпало|Скрытый|3|0|GlowtubeBehaviour|
 |Green LED Bulb|Совпало|Скрытый|4|0|LEDBulbBehaviour|
-|Grenade Launcher|Совпало|Обычный|1|8|ProjectileLauncherBehaviour|
+|Grenade Launcher|Различия|Обычный|1|8|ProjectileLauncherBehaviour|
 |Gyroscope Stabiliser|Совпало|Обычный|2|0|GyrostabiliserBehaviour|
-|Hammer|Совпало|Обычный|1|0||
+|Hammer|Различия|Обычный|1|0||
 |Handcannon|Совпало|Обычный|2|0|FirearmBehaviour|
-|Handgrenade|Различия|Обычный|3|0|ExplosiveBehaviour, UseEventTrigger|
+|Handgrenade|Совпало|Обычный|3|0|ExplosiveBehaviour, UseEventTrigger|
 |Heart Monitor|Совпало|Обычный|1|0|HeartMonitorBehaviour|
 |Heating Element|Совпало|Обычный|3|0|HeatingElementBehaviour|
-|Heatray|Различия|Обычный|12|6||
+|Heatray|Совпало|Обычный|12|6||
 |Holographic Display|Совпало|Обычный|3|0|DisplayBehaviour|
 |Hover Thruster|Совпало|Обычный|3|1|HoverThrusterBehaviour|
-|Hovercar|Совпало|Обычный|33|1|HovercarBehaviour|
+|Hovercar|Различия|Обычный|33|1|HovercarBehaviour|
 |Human|Различия|Обычный|14|1|GripBehaviour|
-|I-Beam|Совпало|Обычный|1|0||
+|I-Beam|Различия|Обычный|1|0||
 |Immobility Field|Совпало|Обычный|3|1|ImmobilityFieldBehaviour|
 |Incendiary Rounds Attachment|Совпало|Обычный|1|0|IncendiaryAttachmentBehaviour, ExplosiveBehaviour|
 |Industrial Generator|Различия|Обычный|1|1|GeneratorBehaviour|
@@ -180,7 +180,7 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Life Detector|Совпало|Обычный|2|0|DetectorBehaviour|
 |Life Syringe|Совпало|Обычный|1|0|LifeSyringe|
 |Light Machine Gun|Совпало|Обычный|2|0|FirearmBehaviour|
-|Lightbulb|Различия|Обычный|4|6|BulbBehaviour|
+|Lightbulb|Совпало|Обычный|4|6|BulbBehaviour|
 |Liquid Canister|Совпало|Обычный|1|0||
 |Liquid Duplicator|Совпало|Обычный|3|0|LiquidDuplicatorBehaviour|
 |Liquid Level Detector|Ошибка игры|Скрытый|5|0||
@@ -189,8 +189,8 @@ Bazooka, Ceiling Turret, Detached 30mm HEAT Cannon, Freezeray, Gorse, Handgrenad
 |Liquid Valve|Совпало|Обычный|3|0|ValveBehaviour|
 |Liquidentifier|Совпало|Обычный|8|0|LiquidentifierBehaviour|
 |Machine Blaster|Совпало|Обычный|8|2|BlasterBehaviour|
-|Machine Gun|Различия|Обычный|2|7|MachineGunBehaviour|
-|Magnum Revolver|Различия|Обычный|2|0|FirearmBehaviour, UseEventTrigger|
+|Machine Gun|Совпало|Обычный|2|7|MachineGunBehaviour|
+|Magnum Revolver|Совпало|Обычный|2|0|FirearmBehaviour, UseEventTrigger|
 |Mending Syringe|Совпало|Обычный|1|0|MendingSyringe|
 |Metal Cube|Совпало|Обычный|1|0||
 |Metal Detector|Совпало|Обычный|2|0|DetectorBehaviour|

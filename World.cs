@@ -8,6 +8,8 @@ using UnityEngine.EventSystems;
 namespace PlayLink {
 public sealed partial class Link {
     class Part {
+        public byte[] marks;
+        public bool marksDirty;
         public Rigidbody2D rb;
         public PhysicalBehaviour phys;
         public LimbBehaviour limb;
@@ -77,7 +79,8 @@ public sealed partial class Link {
         if(bodies.Length==0 || bodies.Length>128 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
-        world.Add(id,item);BindDevices(item);tracked.Add(obj);count+=bodies.Length;
+        world.Add(id,item);BindDevices(item);
+        if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
         else foreach(var b in bodies){b.bodyType=RigidbodyType2D.Kinematic;b.simulated=true;}
         return true;
@@ -123,7 +126,11 @@ public sealed partial class Link {
     }
     void Sync(Peer p){
         Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
-        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.extraDue=item.fx.repeat=0;}
+        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
+                var bytes=item.parts[i].marks;int slot=i;
+                if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
+            }
+            foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.extraDue=item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
@@ -172,6 +179,7 @@ public sealed partial class Link {
         if(!Track(obj,a.name,record.id))Destroy(obj);
     }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Mark){ReadMark(r);return;}
         if(op==Op.Blueprint){
             if(r.ReadBoolean())incoming=new List<SpawnRecord>();
             else if(incoming!=null){

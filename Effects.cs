@@ -58,7 +58,7 @@ public sealed partial class Link {
         using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
-            SendExtra(item,e);
+            PublishMarks(item);SendExtra(item,e);
             using(var ms=new MemoryStream())
             using(var w=new BinaryWriter(ms)){
                 w.Write(item.id);
@@ -66,7 +66,7 @@ public sealed partial class Link {
                 Unit(w,e.jet && e.jet.PlasmaJet?e.jet.PlasmaJet.color.a:0);
                 w.Write((byte)e.sprites.Length);
                 foreach(var s in e.sprites){
-                    w.Write(s && s.enabled && s.gameObject.activeInHierarchy);
+                    w.Write(s && s.enabled && s.gameObject.activeInHierarchy && s.transform.IsChildOf(item.root.transform));
                     Color32 c=s?s.color:Color.clear;w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
                     w.Write(s?s.sortingOrder:0);
                 }

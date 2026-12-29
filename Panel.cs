@@ -104,7 +104,7 @@ public sealed partial class Link {
     void Page(int index){
         if(index==tab)return;
         tab=index;tabAt=Now;GUI.FocusControl(null);
-        if(tab==1)Refresh();
+        if(tab==1){scroll=Vector2.zero;Refresh();}
     }
     void OnGUI(){
         GUI.depth=-100;
@@ -139,10 +139,16 @@ public sealed partial class Link {
             Round(new Rect(26,70,708,1),rule);
             GUI.BeginGroup(new Rect(20,-12+6*Mathf.Exp(-20*(Now-tabAt)),720,478));
             try{
-                if(!installed || !SteamClient.IsValid || !SteamClient.IsLoggedOn){
+                if(!installed){
+                    TextAt(24,152,660,"Мод не загрузился",26,true);
+                    TextAt(24,203,660,"Проверьте BepInEx/LogOutput.log",16,false);
+                }else if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){
                     TextAt(24,152,660,"Нет связи со Steam",29,true);
                     TextAt(24,203,660,"Проверьте подключение к Steam.",16,false);
-                }else if(loading!=null || startingScene || request!=null)TextAt(24,201,670,status,21,true);
+                }else if(request!=null){
+                    TextAt(24,164,670,status,21,true);
+                    if(Btn(24,230,180,"Отмена",false))CancelRequest("Подключение отменено");
+                }else if(loading!=null || startingScene)TextAt(24,201,670,status,21,true);
                 else if(pendingMap && Guest){
                     TextAt(24,145,660,"Переход на карту "+pendingMap.name,25,true);
                     TextAt(24,195,660,"Несохранённые объекты текущей карты будут потеряны.",15,false);
@@ -200,7 +206,8 @@ public sealed partial class Link {
     }
     void FriendsPage(){
         TextAt(24,126,220,"Друзья онлайн",17,true);
-        search=Field(new Rect(244,126,298,36),search,40,"Поиск друга","PlayLinkSearch");
+        var before=search;search=Field(new Rect(244,126,298,36),search,40,"Поиск друга","PlayLinkSearch");
+        if(before!=search)scroll=Vector2.zero;
         if(Btn(554,127,142,"Обновить",false))Refresh();
         var list=friends.Where(f=>f.Name.IndexOf(search,StringComparison.OrdinalIgnoreCase)>=0).OrderByDescending(f=>RoomId(f)!=0).ToArray();
         scroll=GUI.BeginScrollView(new Rect(24,178,672,276),scroll,new Rect(0,0,646,Math.Max(270,list.Length*48)));

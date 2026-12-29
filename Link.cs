@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.12")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.13")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -74,6 +74,7 @@ public sealed partial class Link : BaseUnityPlugin {
         return !UnityEngine.Object.FindObjectsOfType<SteamworksInitialiser>().Any(x=>x && x!=__instance);
     }
     static void Switching(){
+        if(self && self.request!=null)self.CancelRequest("Подключение отменено");
         if(self && self.Active && !self.startingScene && self.loading==null){
             self.Stop();self.open=false;
         }
@@ -118,6 +119,7 @@ public sealed partial class Link : BaseUnityPlugin {
         status=reason; Log(reason);open=true;
     }
     void Stop(){
+        if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
         lines.Clear();draft="";drag=false;
@@ -217,7 +219,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.12 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.13 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

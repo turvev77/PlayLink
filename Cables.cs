@@ -126,7 +126,7 @@ public sealed partial class Link {
             WritePos(w,fixedWire?fixedWire.localRenderEndpoint:visual);
             if(wire){
                 w.Write(wire.WireWidth);Color32 c=wire.WireColor;
-                w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);
+                w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);w.Write(wire.Invisible);
             }
             return stream.ToArray();
         }
@@ -146,7 +146,7 @@ public sealed partial class Link {
         if(c is BloodWireBehaviour)return 4;
         if(c is ChainBehaviour)return 5;
         if(c is FixedCableBehaviour)return 6;
-        if(c is SpringCableBehaviour)return 7;
+        if(c is SpringCableBehaviour)return c.WireMaterialName=="DestructibleSpringCable"?15:((SpringCableBehaviour)c).SpringStrength>2?8:7;
         if(c is RigidWireBehaviour)return 1;
         return c is CableBehaviour?0:-1;
     }
@@ -259,7 +259,7 @@ public sealed partial class Link {
         if(sender!=null){cables[c.GetInstanceID()]=c;return;}
         cables[key]=c;
         float width=Wire.Number(r,1000);var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
-        c.WireWidth=Mathf.Clamp(width,.001f,100);c.WireColor=color;
+        c.Invisible=r.ReadBoolean();c.WireWidth=Mathf.Clamp(width,.001f,100);c.WireColor=color;
         if(c.lineRenderer){c.SetThickness(c.WireWidth);c.SetColor(color);}
         var joint=c.untypedJoint;
         joint.anchor=anchor;joint.connectedAnchor=end;

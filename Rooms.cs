@@ -11,6 +11,22 @@ public sealed partial class Link {
     Lobby? room;
     Task<Lobby?> request;
     bool creating,readArgs,startingScene;
+    float requestDeadline;
+    readonly List<Task<Lobby?>> cancelled=new List<Task<Lobby?>>();
+    void CancelRequest(string message){
+        if(request!=null){cancelled.Add(request);request=null;}
+        pickingMap=false;status=message;tab=0;
+    }
+    void FinishCancelled(){
+        for(int i=cancelled.Count-1;i>=0;i--){
+            var job=cancelled[i];if(!job.IsCompleted)continue;
+            cancelled.RemoveAt(i);
+            if(job.IsFaulted){Trace("cancelled lobby "+job.Exception);continue;}
+            if(job.IsCanceled || !job.Result.HasValue)continue;
+            var old=job.Result.Value;
+            if(!room.HasValue || room.Value.Id.Value!=old.Id.Value)old.Leave();
+        }
+    }
     volatile string invite;
     ulong wanted;
     float poll,loadStart;
@@ -31,12 +47,14 @@ public sealed partial class Link {
     }
     void CreateRoom(){
         if(Active||request!=null||room.HasValue)return;
-        creating=true;status="Создаём комнату Steam…";Trace("create lobby");
+        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){status="Steam недоступен";return;}
+        requestDeadline=Now+25;creating=true;status="Создаём комнату Steam…";Trace("create lobby");
         request=SteamMatchmaking.CreateLobbyAsync(4);
     }
     void JoinRoom(ulong id){
         if(id==0 || Active || request!=null || room.HasValue)return;
-        creating=false;status="Входим в комнату…";Trace("join lobby");
+        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){status="Steam недоступен";return;}
+        requestDeadline=Now+25;creating=false;status="Входим в комнату…";Trace("join lobby");
         request=SteamMatchmaking.JoinLobbyAsync(id);
     }
     ulong RoomId(Friend f){
@@ -46,7 +64,9 @@ public sealed partial class Link {
         return 0;
     }
     void RoomUpdate(){
+        if(request!=null && !request.IsCompleted && Now>=requestDeadline)CancelRequest("Steam не ответил. Попробуйте ещё раз.");
         if(!SteamClient.IsValid)return;
+        if(request==null || !request.IsCompleted)FinishCancelled();
         if(!readArgs){
             readArgs=true;var a=Environment.GetCommandLineArgs();
             for(int i=0;i+1<a.Length;i++)if(a[i]=="+connect_lobby")invite=a[i+1];
@@ -75,7 +95,7 @@ public sealed partial class Link {
             }else{
                 if(l.GetData("playlink")!=Wire.LobbyVersion){status="Разные версии PlayLink. Обновите мод на обоих ПК.";LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    status="Нужен друг с PlayLink 0.1.12";LeaveRoom();return;
+                    status="Нужен друг с PlayLink 0.1.13";LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
