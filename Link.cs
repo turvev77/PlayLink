@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.18")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.19")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -111,7 +111,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready);
         Release(p);peers.Remove(p);
-        if(!host){CloseChat();otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
+        if(!host){chatHistory.Clear();CloseChat();otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
             ClearWorld();
             if(scene && scene==Global.main){
@@ -125,7 +125,7 @@ public sealed partial class Link : BaseUnityPlugin {
         if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
-        CloseChat();drag=false;
+        chatHistory.Clear();CloseChat();drag=false;
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
         if(fast && (Now<p.resume || p.backlog.Count>0))return false;
@@ -182,7 +182,7 @@ public sealed partial class Link : BaseUnityPlugin {
             }
             foreach(var queued in peers.ToArray())Drain(queued);
             if(!Active)return;
-            if(host && Now>=scanAt){scanAt=Now+.09f;Scan();}
+            if(host && Now>=scanAt){scanAt=Now+(count>500?.19f:.09f);Scan();}
             foreach(var p in peers.ToArray()){
 
                 if(!p.ready && Now>=p.nextHello){
@@ -224,7 +224,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.18 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.19 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

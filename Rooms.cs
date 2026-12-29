@@ -99,7 +99,7 @@ public sealed partial class Link {
             }else{
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.1.18");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.1.19");LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){

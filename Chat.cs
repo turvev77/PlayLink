@@ -29,22 +29,95 @@ public sealed partial class Link {
         var name=Wire.Clean(s,24).Replace(Separator," • ").Trim();
         return name.Length==0?"player":name;
     }
-    static void ShowMessage(string name,string text){
+    readonly System.Collections.Generic.List<string> chatHistory=new System.Collections.Generic.List<string>();
+    TextMeshProUGUI historyText;
+    RectTransform historyPanel;
+    int historyOffset;
+    float wheelRemainder;
+    void ShowMessage(string name,string text,bool incoming=false){
         text=Wire.Clean(text).Trim();
-        if(text.Length>0 && Global.main)
-            NotificationControllerBehaviour.Show("<noparse><"+ChatName(name)+"> "+text+"</noparse>");
+        if(text.Length==0 || !Global.main)return;
+        var line="<"+ChatName(name)+"> "+text;
+        chatHistory.Add(line);
+        if(typing){
+            if(historyOffset>0)historyOffset++;
+            DrawHistory();
+        }else{
+            string markup="<noparse>"+line+"</noparse>";
+            NotificationControllerBehaviour.Show(markup);
+            StartCoroutine(KeepCase(markup));
+        }
+        if(incoming && UISoundBehaviour.Main)UISoundBehaviour.Main.Up();
+    }
+    System.Collections.IEnumerator KeepCase(string markup){
+        var area=FindObjectOfType<NotificationControllerBehaviour>();
+        for(int i=0;area && i<6;i++){
+            foreach(var text in area.GetComponentsInChildren<TextMeshProUGUI>()){
+                if(text.text!=markup || (text.fontStyle&FontStyles.UpperCase)==0)continue;
+                text.fontStyle &= ~FontStyles.UpperCase;
+                yield break;
+            }
+            yield return null;
+        }
+    }
+    void OpenHistory(RectTransform rect){
+        if(!historyPanel){
+            var obj=new GameObject("Chat history",typeof(RectTransform),typeof(Image));
+            historyPanel=(RectTransform)obj.transform;
+            historyPanel.SetParent(rect.parent,false);
+            historyPanel.anchorMin=historyPanel.anchorMax=historyPanel.pivot=Vector2.right;
+            obj.GetComponent<Image>().color=new Color(0,0,0,.76f);
+            historyText=new GameObject("Messages",typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+            var rt=historyText.rectTransform;rt.SetParent(historyPanel,false);
+            rt.anchorMin=Vector2.zero;rt.anchorMax=Vector2.one;
+            rt.offsetMin=new Vector2(10,8);rt.offsetMax=new Vector2(-10,-8);
+            historyText.font=chatField.textComponent.font;historyText.fontSize=chatField.textComponent.fontSize;
+            historyText.alignment=TextAlignmentOptions.BottomLeft;historyText.richText=false;
+            historyText.enableWordWrapping=true;historyText.raycastTarget=false;
+            historyText.overflowMode=TextOverflowModes.Masking;
+        }
+        historyPanel.SetAsLastSibling();
+        historyPanel.anchoredPosition=rect.anchoredPosition+Vector2.up*40;
+        historyPanel.sizeDelta=new Vector2(rect.sizeDelta.x,Mathf.Min(285,((RectTransform)feed.transform).rect.height*.42f));
+        historyOffset=0;wheelRemainder=0;DrawHistory();
+    }
+    void DrawHistory(){
+        if(!historyPanel)return;
+        int n=chatHistory.Count;
+        historyPanel.gameObject.SetActive(n>0);
+        if(n==0)return;
+        // Render only the visible page. Long sessions never exceed a TMP mesh's vertex limit.
+        int last=n-1-Mathf.Clamp(historyOffset,0,n-1),first=last;
+        float width=historyPanel.sizeDelta.x-20,limit=historyPanel.sizeDelta.y-16;
+        string lines=chatHistory[last];
+        while(first>0 && last-first<32){
+            string more=chatHistory[first-1]+"\n"+lines;
+            if(historyText.GetPreferredValues(more,width,10000).y>limit)break;
+            first--;lines=more;
+        }
+        historyText.text=lines;
+        feed.padding.bottom=oldPadding+44+Mathf.CeilToInt(historyPanel.sizeDelta.y);
+        LayoutRebuilder.MarkLayoutForRebuild((RectTransform)feed.transform);
+    }
+    void ScrollHistory(float wheel){
+        wheelRemainder+=wheel;
+        int delta=(int)wheelRemainder;
+        if(delta==0)return;
+        wheelRemainder-=delta;
+        historyOffset=Mathf.Clamp(historyOffset+delta,0,Math.Max(0,chatHistory.Count-1));
+        DrawHistory();
     }
     void ReceiveChat(Peer sender,string message){
         if(!host){
             int pos=message.IndexOf(Separator,StringComparison.Ordinal);
-            if(pos>=0 && pos<=24)ShowMessage(message.Substring(0,pos),message.Substring(pos+Separator.Length));
-            else ShowMessage(sender.name,message);
+            if(pos>=0 && pos<=24)ShowMessage(message.Substring(0,pos),message.Substring(pos+Separator.Length),true);
+            else ShowMessage(sender.name,message,true);
             return;
         }
         string body=Wire.Clean(message).Trim();
         if(body.Length==0)return;
         var name=ChatName(sender.name);
-        ShowMessage(name,body);
+        ShowMessage(name,body,true);
         foreach(var p in peers)if(p.ready && p!=sender)Send(p,Op.Chat,w=>w.Write(name+Separator+body));
     }
     void ChatTick(){
@@ -61,6 +134,7 @@ public sealed partial class Link {
         }
         if(typing){
             if(!chatField || !feed){CloseChat();return;}
+            ScrollHistory(Input.mouseScrollDelta.y);
             if(escape || enter){finishTyping=true;sendText=enter && !escape;}
             else if(!chatField.isFocused)chatField.ActivateInputField();
             return;
@@ -81,6 +155,7 @@ public sealed partial class Link {
         rect.sizeDelta=new Vector2(Mathf.Min(440,((RectTransform)feed.transform).rect.width-feed.padding.horizontal),36);
         feed.padding.bottom=oldPadding+40;
         LayoutRebuilder.MarkLayoutForRebuild((RectTransform)feed.transform);
+        OpenHistory(rect);
         chatField.gameObject.SetActive(true);
         chatField.transform.SetAsLastSibling();
         chatField.text="";
@@ -125,6 +200,7 @@ public sealed partial class Link {
             feed.padding.bottom=oldPadding;
             LayoutRebuilder.MarkLayoutForRebuild((RectTransform)feed.transform);
         }
+        if(historyPanel)historyPanel.gameObject.SetActive(false);
         if(chatField){
             chatField.DeactivateInputField();
             if(EventSystem.current && EventSystem.current.currentSelectedGameObject==chatField.gameObject)
@@ -136,4 +212,3 @@ public sealed partial class Link {
     void OnApplicationFocus(bool focused){if(!focused)CloseChat();}
 }
 }
-

@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=14;
+    internal const byte Version=15;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // One extra datagram protects a complete physics tick from a single lost fragment.
     internal static byte[] Parity(System.Collections.Generic.IList<byte[]> fragments){
@@ -60,7 +60,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Flight) throw new InvalidDataException();
+        if(op>Op.Stream) throw new InvalidDataException();
         return op;
     }
     internal static float Number(BinaryReader r,float max=10000) {

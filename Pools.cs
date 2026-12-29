@@ -1,0 +1,77 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using UnityEngine;
+using HarmonyLib;
+namespace PPGO {
+public sealed partial class Link {
+    static readonly string[] poolNames={"FireExtSprayEffect Poolable","FlamethrowerVFX Poolable","Poolable railgun impact","Archelix Impact Poolable","Beam repeater impact poolable","Spike Repeater Muzzleflash"};
+    readonly List<KeyValuePair<int,GameObject>> pooled=new List<KeyValuePair<int,GameObject>>();
+    readonly List<GameObject> holes=new List<GameObject>();
+    readonly GameObject[] poolAssets=new GameObject[poolNames.Length];
+    GameObject holeAsset;
+    int sprays;
+    static void OnPool(GameObject __0,GameObject __result){
+        if(!self || !self.host || !__result || !__0 || self.peers.Count==0)return;
+        var name=__0.name;
+        if(name=="Archelix bolt poolable"){self.StartFlight(__0,__result);return;}
+        int n=Array.IndexOf(poolNames,name);
+        if(n>=0 && self.pooled.Count<64)self.pooled.Add(new KeyValuePair<int,GameObject>(n,__result));
+    }
+    void EndFlight(GameObject go){
+        foreach(var pair in flying){
+            if(pair.Value.go!=go)continue;
+            int id=pair.Key;uint seq=++flightTick;
+            All(Op.Flight,w=>{WriteFlight(w,id,pair.Value,seq);w.Write(id);w.Write(seq+1);w.Write((byte)255);});
+            flightTick++;flying.Remove(id);break;
+        }
+    }
+    void FlushPools(){
+        foreach(var pair in pooled){
+            if(!pair.Value)continue;
+            var t=pair.Value.transform;
+            Burst(16,t.position,t.localScale,0,pair.Key,t.eulerAngles.z);
+        }
+        pooled.Clear();
+    }
+    void PlayPool(int slot,Vector2 pos,Vector2 scale,float angle){
+        if(slot>=poolNames.Length || !PoolGenerator.Instance || scale.sqrMagnitude>10000)return;
+        if(!poolAssets[slot]){
+            foreach(var ps in Resources.FindObjectsOfTypeAll<ParticleSystem>()){
+                if(ps.gameObject.scene.IsValid())continue;
+                var root=ps.transform.root.gameObject;
+                int n=Array.IndexOf(poolNames,root.name);
+                if(n>=0)poolAssets[n]=root;
+            }
+        }
+        if(!poolAssets[slot])return;
+        var go=PoolGenerator.Instance.RequestPrefab(poolAssets[slot],pos);if(!go)return;
+        go.transform.localScale=new Vector3(scale.x,scale.y,1);
+        go.transform.rotation=Quaternion.Euler(0,0,angle);
+        var particles=go.GetComponentInChildren<ParticleSystem>();
+        if(particles && !particles.isPlaying)particles.Play(true);
+    }
+    void SendHole(GameObject go,Transform parent){
+        int id=0,index=0;Vector2 local=Vector2.zero;
+        var body=parent?parent.GetComponentInParent<Rigidbody2D>():null;
+        if(body && Address(body,out id,out index))local=body.transform.InverseTransformPoint(go.transform.position);
+        Burst(17,go.transform.position,local,id,index,go.transform.eulerAngles.z);
+    }
+    void PlaceHole(int id,int index,Vector2 pos,Vector2 local,float angle){
+        if(!holeAsset){
+            var asset=Allowed("Blaster",true);if(!asset)return;
+            var gun=asset.Prefab.GetComponentInChildren<BlasterBehaviour>(true);if(!gun)return;
+            var bolt=AccessTools.Field(typeof(BlasterBehaviour),"Bolt").GetValue(gun) as GameObject;if(!bolt)return;
+            holeAsset=AccessTools.Field(typeof(BlasterboltBehaviour),"HitDecal").GetValue(bolt.GetComponent<BlasterboltBehaviour>()) as GameObject;
+        }
+        if(!holeAsset)return;
+        Transform parent=null;Item owner;
+        if(id!=0){
+            if(!world.TryGetValue(id,out owner) || index>=owner.parts.Length || !owner.parts[index].rb)return;
+            parent=owner.parts[index].rb.transform;pos=parent.TransformPoint(local);
+        }
+        if(holes.Count>=384){if(holes[0])Destroy(holes[0]);holes.RemoveAt(0);}
+        holes.Add(Instantiate(holeAsset,pos,Quaternion.Euler(0,0,angle),parent));
+    }
+}
+}

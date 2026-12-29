@@ -106,6 +106,7 @@ public sealed partial class Link {
         }
     }
     void BindDevices(Item item){
+        BindStreams(item);
         item.devices=item.root.GetComponentsInChildren<MonoBehaviour>(true).Select(Device.Bind).Where(d=>d!=null).Take(64).ToArray();
         item.bomb=item.root.GetComponentInChildren<ExplosiveBehaviour>(true);
         audioOwners[item.root]=item;
@@ -135,6 +136,7 @@ public sealed partial class Link {
         }
     }
     void DetachDevices(Item item){
+        beams.Remove(item.id);
         foreach(var d in item.devices)replicas.Remove(d.target);
         if(item.bomb && item.blast!=null)item.bomb.OnExplode.RemoveListener(item.blast);
         audioOwners.Remove(item.root);

@@ -12,6 +12,7 @@ public sealed partial class Link {
         Color32 c=__0;self.bloodColors[__instance]=c.r|(c.g<<8)|(c.b<<16)|(c.a<<24);
     }
     static void BeforeReturn(ObjectPoolBehaviour __instance,GameObject __0){
+        if(self && self.host && __0 && self.flying.Count!=0 && __0.GetComponent<ArchelixCasterBoltBehaviour>())self.EndFlight(__0);
         if(!self || !self.host || !__0 || !(__instance is BulletTracerPool))return;
         var line=__0.GetComponent<LineRenderer>();
         if(!line || !self.traces.Remove(line) || line.positionCount<2)return;

@@ -28,7 +28,8 @@ public sealed partial class Link {
         public JetEngineBehaviour jet;
         public uint seq;
         public byte[] previous;
-        public float repeat;
+        public float repeat,poll;
+        public bool simple;
         public static Effects Cache(GameObject go){
 
             var e=new Effects();
@@ -47,6 +48,8 @@ public sealed partial class Link {
             e.legacy=go.GetComponentsInChildren<Animation>(true).Take(4).ToArray();
             e.rotors=e.sprites.Where(x=>x.transform!=go.transform && !x.GetComponent<Rigidbody2D>()).Select(x=>x.transform).Distinct().Take(12).ToArray();
             e.angles=new float[e.rotors.Length];
+            e.simple=e.anim.Length+e.particles.Length+e.clips.Length+e.legacy.Length+e.rotors.Length+e.wheels.Length==0 &&
+                !e.jet && e.sprites.Length<=1 && !e.sounds.Any(x=>x && x.loop);
             return e;
         }
     }
@@ -55,15 +58,21 @@ public sealed partial class Link {
     float nextEffects;
     uint effectSerial;
     void PublishEffects(){
-        PublishTraces();
+        PublishTraces();PublishStreams();
         if(Now<nextEffects)return;
         PublishDevices();++effectSerial;nextEffects=Now+.05f;
         using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
+        using(var ms=new MemoryStream(768))using(var w=new BinaryWriter(ms))
         foreach(var item in world.Values){
             var e=item.fx;if(e==null || !item.root)continue;
-            PublishMarks(item);SendExtra(item,e);
-            using(var ms=new MemoryStream())
-            using(var w=new BinaryWriter(ms)){
+            PublishMarks(item);
+            if(count>120 && e.simple && item.devices.Length==0){
+                if(e.poll>Now && e.repeat>Now)continue;
+                e.poll=Now+.16f+(item.id%7)*.011f;
+            }
+            SendExtra(item,e);
+            ms.SetLength(0);
+            {
                 w.Write(item.id);
                 w.Write(item.minigun?Safe(Convert.ToSingle(spinField.GetValue(item.minigun)),1000000):0f);
                 w.Write(item.saw?Safe(item.saw.CurrentSpeed,100000):0f);
@@ -111,9 +120,11 @@ public sealed partial class Link {
                     if(state!=null){w.Write(Safe(state.normalizedTime,100000));w.Write(Safe(state.speed,100));}
                 }
                 foreach(var t in e.rotors)w.Write(t?t.localEulerAngles.z:0);
-                var packet=ms.ToArray();
-                if(e.previous!=null && e.repeat>Now && packet.SequenceEqual(e.previous))continue;
-                e.previous=packet;e.repeat=Now+1.2f;
+                bool same=Wire.SameBytes(e.previous,ms.GetBuffer(),0,(int)ms.Length);
+                if(same && e.repeat>Now)continue;
+                var packet=same?e.previous:ms.ToArray();
+                e.repeat=Now+(same || e.previous==null?RefreshInterval(item.id,1):.28f);
+                e.previous=packet;
                 if(batch.Length+packet.Length+18>Wire.MaxPacket){SendAnimations(batch);batch.SetLength(0);}
                 Wire.WriteRecord(output,packet);
             }
@@ -132,7 +143,7 @@ public sealed partial class Link {
             foreach(var f in e.more)w.Write(f && f.isEmitting);
             var bytes=stream.ToArray();
             if(e.lastExtra!=null && Now<e.extraDue && bytes.SequenceEqual(e.lastExtra))return;
-            e.lastExtra=bytes;e.extraDue=Now+1;
+            e.lastExtra=bytes;e.extraDue=Now+RefreshInterval(item.id,2);
             All(Op.Extra,x=>{x.Write(effectSerial);x.Write(bytes);},true);
         }
     }

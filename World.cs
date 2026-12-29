@@ -98,7 +98,7 @@ public sealed partial class Link {
     void ClearWorld(){
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
-        ClearFlights();
+        ClearFlights();ClearStreams();
         usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
@@ -129,15 +129,19 @@ public sealed partial class Link {
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
     void Sync(Peer p){
+        foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
         p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
                 var bytes=item.parts[i].marks;int slot=i;
                 if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
             }
-            foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.extraDue=item.fx.repeat=0;}
+            foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
+    float RefreshInterval(int id,int slot){
+        return 4.25f+((id*37+slot*17)&63)*.01f;
+    }
     void Frames(){
         if(++frame==0)++frame;
         SendClockIfChanged();chunks.Clear();
@@ -149,9 +153,11 @@ public sealed partial class Link {
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
-                    if(b.resend>Now && b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
-                        hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire)))continue;
-                    b.resend=Now+.45f+((item.id+i)%15)*.023f;b.previousAlive=alive;
+                    bool unchanged=b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
+                        hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire));
+                    if(unchanged && b.resend>Now)continue;
+                    // Repeat the last moving pose shortly after it settles, then stagger idle repairs.
+                    b.resend=Now+(unchanged?RefreshInterval(item.id,i):.20f);b.previousAlive=alive;
                     if(alive){b.pos=rb.position;b.angle=rb.rotation;b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;}
                     w.Write(item.id);w.Write((byte)i);w.Write(alive);
                     if(alive){
@@ -184,6 +190,7 @@ public sealed partial class Link {
         if(!Track(obj,a.name,record.id))Destroy(obj);
     }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Stream){ReadStream(r);return;}
         if(op==Op.Flight){ReadFlight(r);return;}
         if(op==Op.Clear){ClearReplica();return;}
         if(op==Op.Audio){ReadSound(r);return;}
@@ -251,7 +258,7 @@ public sealed partial class Link {
                 var pos=Vector2.Lerp(from,b.pos,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }
-            RefreshAnimations();MoveFlights();
+            RefreshAnimations();MoveFlights();ApplyStreams();
         }else if(host && scene)MoveGrabs();
     }
     void Controls(){

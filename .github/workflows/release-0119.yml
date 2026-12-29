@@ -1,0 +1,30 @@
+name: Publish PPGO 0.1.19
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0119.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and publish PPGO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/41da4e0ec07339ebfa319e6da5d31d42cac0e004" --jq .content | base64 --decode > PPGO-0.1.19-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/c7e4fbec94785fd06bf841a47166e447f4ffa58d" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/d0c5de531c63ca5b7e7e7682c7cf63480c94dec2" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.1.19-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo '96547ed688600c6720c862dba16e1df3f986ea5fa16603eadd18f9e6993ac2e8  PPGO-0.1.19-PPG-1.28.81.zip' | sha256sum -c -
+          echo 'e7749fca9a55b0f2da8d2e688f56e9e1a9740ae515cbfbf383b6996e757fba5d  PPGO-Installer-source.zip' | sha256sum -c -
+          echo 'd38d301552a31ded4ff8a88e188a8278a3eeb5b7f25c6a80bd23bcad6d9920f7  PPGO-Online.exe' | sha256sum -c -
+          echo '8ae11dbedaf60b0f11b18e6550fa09ab19493356b729441f13d2977d739a285f  PPGO.dll' | sha256sum -c -
+          echo 'c1dba8c78df489a3f44956a64b5db0e3d5c89b3096dbb4fbd36626b421893b5b  setup.zip' | sha256sum -c -
+          gh release create v0.1.19 --target "$GITHUB_SHA" --latest --title 'PPGO 0.1.19 Alpha · People Playground 1.28.81' --notes "[PPGO для Windows x64](https://github.com/$GH_REPO/releases/latest/download/PPGO-Online.exe)" PPGO-0.1.19-PPG-1.28.81.zip PPGO-Installer-source.zip PPGO-Online.exe PPGO.dll

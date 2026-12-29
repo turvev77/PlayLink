@@ -28,6 +28,7 @@ public sealed partial class Link {
         }
     }
     void PatchEvents(){
+        hooks.Patch(AccessTools.Method(typeof(PoolGenerator),"RequestPrefab"),null,new HarmonyMethod(typeof(Link),"OnPool"));
         EffectHook(typeof(ClearButtonBehaviour),"ClearEverything","ClearClick");
         EffectHook(typeof(BloodExplosionBehaviour),"SetColor","BloodTint",typeof(Color));
         EffectHook(typeof(AudioSource),"PlayOneShot","PlayedClip",typeof(AudioClip),typeof(float));
@@ -81,6 +82,16 @@ public sealed partial class Link {
         foreach(var source in root.GetComponentsInChildren<AudioSource>(true))if(source.clip)yield return source.clip;
         foreach(var c in root.GetComponentsInChildren<MonoBehaviour>(true)){
             if(!c)continue;
+            var physical=c as PhysicalBehaviour;
+            if(physical && physical.Properties){
+                foreach(var field in typeof(PhysicalProperties).GetFields(BindingFlags.Instance|BindingFlags.Public)){
+                    if(field.FieldType==typeof(AudioClip)){var clip=field.GetValue(physical.Properties) as AudioClip;if(clip)yield return clip;}
+                    if(field.FieldType==typeof(AudioClip[])){
+                        var clips=field.GetValue(physical.Properties) as AudioClip[];
+                        if(clips!=null)foreach(var clip in clips)if(clip)yield return clip;
+                    }
+                }
+            }
             var t=c.GetType();FieldInfo[] fields;
             if(!clipFields.TryGetValue(t,out fields))clipFields[t]=fields=t.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)
                 .Where(f=>f.FieldType==typeof(AudioClip)||f.FieldType==typeof(AudioClip[])).ToArray();

@@ -14,10 +14,10 @@ class ProtocolTests {
     static void Main(){
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=13;
+            packet[2]=14;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         var unknown=Wire.Pack(Op.Heart,42);unknown[3]=255;
@@ -88,6 +88,7 @@ class ProtocolTests {
         Console.WriteLine("Passed: "+checks);
     }
 }
+
 
 
 

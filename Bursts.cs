@@ -65,12 +65,13 @@ public sealed partial class Link {
     int explosions,impacts,sparks;
     static void Burst(byte kind,Vector2 pos,Vector2 end,int id=0,int index=0,float size=0){
         if(!self || !self.host || !Valid(pos) || !Valid(end))return;
-        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.explosions=self.impacts=self.sparks=0;}
+        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.sprays=self.explosions=self.impacts=self.sparks=0;}
         bool spark=kind==12 && index>=10 && index<=13;
-        if(spark){if(++self.sparks>10)return;}
+        if(kind==16){if(++self.sprays>16)return;}
+        else if(spark){if(++self.sparks>10)return;}
         else if(kind==3 || kind==4){if(++self.impacts>14)return;}
         else if(++self.explosions>32)return;
-        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},spark || kind==3 || kind==4);}
+        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},(kind==16 && index<2) || spark || kind==3 || kind==4);}
         catch(Exception e){self.Trace("fx "+e.Message);}
     }
     void RenderBurst(BinaryReader r){
@@ -81,6 +82,8 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
+        if(kind==16){PlayPool(index,pos,end,size);return;}
+        if(kind==17){PlaceHole(id,index,pos,end,size);return;}
         if(kind==15){
             Item owner;if(!world.TryGetValue(id,out owner) || index>=owner.guns.Length)return;
             var weapon=owner.guns[index];

@@ -48,12 +48,13 @@ public sealed partial class Link {
                     }
                     int length=(int)ms.Position-start;
                     var record=ms.GetBuffer();
-                    if(b.detailDue>Now && Wire.SameBytes(b.lastDetails,record,start,length)){
+                    bool same=Wire.SameBytes(b.lastDetails,record,start,length);
+                    if(b.detailDue>Now && same){
                         ms.SetLength(start);continue;
                     }
                     if(b.lastDetails==null || b.lastDetails.Length!=length)b.lastDetails=new byte[length];
                     Buffer.BlockCopy(record,start,b.lastDetails,0,length);
-                    b.detailDue=Now+1.25f+((item.id+i)%11)*.073f;
+                    b.detailDue=Now+(same?RefreshInterval(item.id,i):.36f);
                     if(ms.Length>975){SendDetails(ms);ms.SetLength(0);}
                 }
             }
@@ -81,10 +82,9 @@ public sealed partial class Link {
                 if(b.destruct)b.destruct.Indestructible=(attr&16)!=0;
                 b.rb.mass=Mathf.Max(.0001f,mass);b.rb.drag=dragValue;b.rb.angularDrag=angular;
                 if(b.machine){
-                    if(b.machine.Destroyed!=((flags&1)!=0)){
-                        if((flags&1)!=0)broken.Invoke(b.machine,new object[]{false});else b.machine.Repair();
-                    }
-                    b.machine.Health=mhp;
+                    bool damaged=(flags&1)!=0;
+                    if(item.fx.created==Time.frameCount)StartCoroutine(AfterMachineStart(b,seq,damaged,mhp));
+                    else SetMachine(b,damaged,mhp);
                 }
                 if(b.destruct)b.destruct.broken=(flags&2)!=0;
                 b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;
@@ -102,6 +102,16 @@ public sealed partial class Link {
             if(person){person.Consciousness=consciousness;person.OxygenLevel=oxygen;person.PainLevel=pain;person.ShockLevel=shock;person.BrainDamaged=(state&8)!=0;}
         }
     }
+    System.Collections.IEnumerator AfterMachineStart(Part b,uint seq,bool damaged,float health){
+        yield return null;
+        if(Guest && b.machine && b.detail==seq)SetMachine(b,damaged,health);
+    }
+    static void SetMachine(Part b,bool damaged,float health){
+        if(b.machine.Destroyed!=damaged){
+            if(damaged)broken.Invoke(b.machine,new object[]{false});else b.machine.Repair();
+        }
+        b.machine.Health=health;
+    }
     static readonly System.Reflection.MethodInfo broken=HarmonyLib.AccessTools.Method(typeof(DamagableMachineryBehaviour),"SetAsBroken");
     void PublishWounds(int id,int i,Part b,SkinMaterialHandler skin){
         int n=Math.Max(0,Math.Min(52,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length)));
@@ -115,7 +125,7 @@ public sealed partial class Link {
             b.lastPoints[j]=skin.damagePoints[j];b.lastTimes[j]=stamp;
         }
         if(!changed && Now<b.woundDue)return;
-        b.woundDue=Now+1.4f+((id+i)%13)*.09f;
+        b.woundDue=Now+RefreshInterval(id,i);
         All(Op.Wounds,w=>{
             w.Write(serialDetails);w.Write(id);w.Write((byte)i);w.Write((byte)Math.Max(n,0));
             for(int j=0;j<n;j++){
@@ -139,4 +149,3 @@ public sealed partial class Link {
     }
 }
 }
-

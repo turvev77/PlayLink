@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEngine;
 namespace PPGO {
 public sealed partial class Link {
-    static readonly string[] flights={"BlasterBolt","LaserCannonBolt Variant","Machine BlasterBolt Variant","Rifle Blaster Bolt Variant","BigBlaserBolt Variant","AcceleratorBolt","ion bolt","Stunbolt","LaunchedRocket"};
+    static readonly string[] flights={"BlasterBolt","LaserCannonBolt Variant","Machine BlasterBolt Variant","Rifle Blaster Bolt Variant","BigBlaserBolt Variant","AcceleratorBolt","ion bolt","Stunbolt","LaunchedRocket","Archelix bolt poolable"};
     bool flightsLoaded;
     readonly GameObject[] flightAssets=new GameObject[flights.Length];
     sealed class Flight{
@@ -54,7 +54,7 @@ public sealed partial class Link {
         while(r.BaseStream.Position<r.BaseStream.Length){
             int id=r.ReadInt32();uint seq=r.ReadUInt32();int kind=r.ReadByte();Flight f;
             if(kind==255){
-                if(flying.TryGetValue(id,out f) && f.go)Destroy(f.go);
+                if(flying.TryGetValue(id,out f) && f.go){f.go.transform.position=f.pos;Destroy(f.go,f.go.GetComponent<ArchelixCasterBoltBehaviour>()?.045f:0f);}
                 flying.Remove(id);
                 if(finished.Count>=512)finished.Clear();
                 finished[id]=Now+1;continue;
@@ -68,7 +68,7 @@ public sealed partial class Link {
                     foreach(var asset in CatalogBehaviour.Main.Catalog.Items.Where(x=>x && x.Prefab && !x.IsLocked)){
                         foreach(var component in asset.Prefab.GetComponentsInChildren<MonoBehaviour>(true)){
                             if(!component)continue;
-                            string field=component is AcceleratorGunBehaviour?"ProjectilePrefab":component is BlasterBehaviour?"Bolt":component is LaserTurretBehaviour?"projectile":component is ProjectileLauncherBehaviour?"projectilePrefab":component is RocketLauncherBehaviour?"Projectile":null;
+                            string field=component is ArchelixCasterBehaviour?"projectilePrefab":component is AcceleratorGunBehaviour?"ProjectilePrefab":component is BlasterBehaviour?"Bolt":component is LaserTurretBehaviour?"projectile":component is ProjectileLauncherBehaviour?"projectilePrefab":component is RocketLauncherBehaviour?"Projectile":null;
                             if(field==null)continue;
                             var go=HarmonyLib.AccessTools.Field(component.GetType(),field).GetValue(component) as GameObject;
                             if(!go)continue;
@@ -80,6 +80,8 @@ public sealed partial class Link {
                 var copy=Instantiate(flightAssets[kind],pos,Quaternion.Euler(0,0,angle));
                 foreach(var c in copy.GetComponentsInChildren<Collider2D>(true))c.enabled=false;
                 foreach(var c in copy.GetComponentsInChildren<MonoBehaviour>(true))if(c && !(c is ActivateIfFancyEffects || c is AudioSourceTimeScaleBehaviour))c.enabled=false;
+                copy.SetActive(true);
+                foreach(var trail in copy.GetComponentsInChildren<TrailRenderer>())trail.Clear();
                 flying[id]=f=new Flight{go=copy,kind=kind};
             }
             if(!Wire.Newer(f.stamp,seq))continue;

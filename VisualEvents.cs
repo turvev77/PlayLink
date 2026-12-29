@@ -75,7 +75,10 @@ public sealed partial class Link {
         var go=Instantiate(prefab,position,rotation);ObserveVisual(prefab,go);return go;
     }
     static GameObject SpawnChildVisual(GameObject prefab,Vector3 position,Quaternion rotation,Transform parent){
-        var go=Instantiate(prefab,position,rotation,parent);ObserveVisual(prefab,go);return go;
+        var go=Instantiate(prefab,position,rotation,parent);
+        if(self && self.host && prefab.name=="BlasterImpactHole")self.SendHole(go,parent);
+        else ObserveVisual(prefab,go);
+        return go;
     }
     static void ObserveVisual(GameObject prefab,GameObject go){
         if(!self || !self.host || !go || !prefab)return;
