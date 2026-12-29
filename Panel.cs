@@ -41,12 +41,54 @@ public sealed partial class Link {
             p.pointer=pos;p.lastPointer=Now;p.cursorSeq=seq;
         }
     }
+    Texture2D pointerIcon;
+    static Texture2D MakePointer(){
+        string[] pixels={
+            "#",
+            "##",
+            "#o#",
+            "#oo#",
+            "#ooo#",
+            "#oooo#",
+            "#ooooo#",
+            "#oooooo#",
+            "#ooooooo#",
+            "#oooooooo#",
+            "#ooooooooo#",
+            "#oooooo#####",
+            "#ooo#oo#",
+            "#oo##ooo#",
+            "#o#  #oo#",
+            "##   #ooo#",
+            "      #oo#",
+            "      ###"
+        };
+        var icon=new Texture2D(12,pixels.Length,TextureFormat.RGBA32,false);
+        icon.filterMode=FilterMode.Point;icon.wrapMode=TextureWrapMode.Clamp;
+        for(int y=0;y<pixels.Length;y++)for(int x=0;x<12;x++){
+            char ch=x<pixels[y].Length?pixels[y][x]:' ';
+            icon.SetPixel(x,pixels.Length-1-y,ch=='#'?Color.black:ch=='o'?Color.white:Color.clear);
+        }
+        icon.Apply(false,true);return icon;
+    }
     void DrawPointer(Peer p,Color color){
         if(p.cursorSeq==0 || Now-p.lastPointer>=1)return;
         var v=scene.camera.WorldToScreenPoint(CursorAt(p));
+        if(v.z<0 || v.x<0 || v.y<0 || v.x>Screen.width || v.y>Screen.height)return;
+        if(!pointerIcon)pointerIcon=MakePointer();
+        float x=Mathf.Round(v.x),y=Mathf.Round(Screen.height-v.y);
+        float scale=Mathf.Clamp(Screen.height/1080f,1,2.5f);
+        var saved=GUI.color;
         GUI.color=color;
-        GUI.Label(new Rect(v.x-6,Screen.height-v.y-11,230,25),"+  "+p.name);
-        GUI.color=Color.white;
+        GUI.DrawTexture(new Rect(x,y,12*scale,18*scale),pointerIcon);
+        var label=new GUIContent(p.name);
+        var size=GUI.skin.label.CalcSize(label);
+        float left=x+13*scale;
+        if(left+size.x>Screen.width)left=x-size.x-3;
+        var box=new Rect(Mathf.Max(0,left),Mathf.Min(y+8*scale,Screen.height-size.y-2),size.x+1,size.y+1);
+        GUI.color=Color.black;GUI.Label(new Rect(box.x+1,box.y+1,box.width,box.height),label);
+        GUI.color=color;GUI.Label(box,label);
+        GUI.color=saved;
     }
     void OnGUI(){
         if(!Active || !scene || !scene.camera || open || scene.GetPausedMenu())return;

@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.15")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.16")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -68,7 +68,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         return false;
     }
-    void OnDestroy(){SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
+    void OnDestroy(){if(pointerIcon)Destroy(pointerIcon);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
     bool quitting;
     static bool SteamDestroy(SteamworksInitialiser __instance){
         if(!self || self.quitting)return true;
@@ -222,7 +222,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.15 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.16 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

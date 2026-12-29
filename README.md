@@ -1,4 +1,4 @@
-# PlayLink 0.1.15 alpha • People Playground 1.28.81
+# PlayLink 0.1.16 alpha • People Playground 1.28.81
 
 Закрытый кооператив через Steam для Windows x64. Один хост и до трёх гостей. Самостоятельная реализация по мотивам PPGT. Для первого сеанса используйте пустую карту Default и друга, которому доверяете. Сохраните важные постройки заранее.
 
@@ -17,9 +17,9 @@ BepInEx — сторонний загрузчик. DLL выполняются с
 
 ## Начать сеанс
 
-1. Установите 0.1.15 на оба ПК. Хост выбирает multiplayer → host game и карту. На открытой карте раздел multiplayer доступен через Esc.
+1. Установите 0.1.16 на оба ПК. Хост выбирает multiplayer → host game и карту. На открытой карте раздел multiplayer доступен через Esc.
 2. Хост открывает multiplayer → invite friends. Гость принимает приглашение Steam или выбирает multiplayer → join game и комнату друга.
-3. Хост меняет права в players. Для возврата нажмите back или Esc.
+3. Чтобы изменить права гостя, хост нажимает на его имя в меню multiplayer. Для возврата нажмите back или Esc.
 
 ## Диагностика
 
@@ -68,6 +68,7 @@ BepInEx — сторонний загрузчик. DLL выполняются с
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /out:tests.exe tests.cs Wire.cs
 .\tests.exe
 ```
+
 
 
 

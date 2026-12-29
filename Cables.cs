@@ -249,7 +249,15 @@ public sealed partial class Link {
             if(!b && (k==16 || k==4 || k==2 || k==3 || (k>=9 && k<=14)))return;
             var endpoint=fixedWire?visual:end;
             var pointA=(Vector2)a.transform.TransformPoint(anchor);var pointB=b?(Vector2)b.transform.TransformPoint(endpoint):endpoint;
-            if(fixedWire)end=b?(Vector2)b.transform.InverseTransformPoint(pointA):pointA;
+            // Guest clicks on the background are world positions. Vanilla fixed wires
+            // render them in the source body's space, independently of the physics anchor.
+            if(fixedWire){
+                end=b?(Vector2)b.transform.InverseTransformPoint(pointA):pointA;
+                if(!b){
+                    visual=a.transform.InverseTransformPoint(pointB);
+                    if(!Valid(visual))return;
+                }
+            }
             if(!Valid(pointA)||!Valid(pointB)|| (a.ClosestPoint(pointA)-pointA).sqrMagnitude>1 || (b && (b.ClosestPoint(pointB)-pointB).sqrMagnitude>1))return;
             len=Vector2.Distance(pointA,pointB);if(len>20000)return;
         }

@@ -29,7 +29,13 @@ public sealed partial class Link {
         else b.interactable=false;
         rows.Add(b);return b;
     }
+    readonly Dictionary<Peer,TextMeshProUGUI> roster=new Dictionary<Peer,TextMeshProUGUI>();
+    string PlayerLabel(Peer p){return Wire.Clean(p.name,18)+" · "+(p.ready?p.rtt+" ms":"…");}
+    void PlayerRow(Peer p,Action action){
+        roster[p]=Choice(PlayerLabel(p),action).GetComponent<TextMeshProUGUI>();
+    }
     void ResetRows(){
+        roster.Clear();
         foreach(var b in rows)if(b){b.gameObject.SetActive(false);Destroy(b.gameObject);}
         rows.Clear();
     }
@@ -54,7 +60,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab==3)Go(2);else if(tab!=0)Go(0);else CloseNetwork();
+        if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -90,28 +96,26 @@ public sealed partial class Link {
             });
             Choice("join game",()=>Go(1));Choice("back",Back);return;
         }
-        if(tab==2){
-            foreach(var p in peers.ToArray()){
-                var player=p;Choice(Wire.Clean(p.name,22),()=>{selectedPeer=player;Go(3);});
-            }
-            if(peers.Count==0)Choice("no guests",null);
-            Choice("back",Back);return;
-        }
+        if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
         if(tab==3 && host && peers.Contains(selectedPeer)){
             var p=selectedPeer;
-            Choice(Wire.Clean(p.name,20)+" · "+p.rtt+" ms",null);
+            PlayerRow(p,null);
             Choice("edit: "+(p.edit?"on":"off"),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});
             Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
             Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
-            Choice("kick",()=>{excluded.Add(p.id);Remove(p,"Player removed");Go(2);});
+            Choice("kick",()=>{excluded.Add(p.id);Remove(p,"Player removed");Go(0);});
             Choice("back",Back);return;
         }
         if(host){
             Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
-            Choice("players ("+(1+peers.Count)+"/4)",()=>Go(2));
+            Choice(Wire.Clean(SteamClient.Name,18)+" · host",null);
+            foreach(var p in peers.ToArray()){
+                var player=p;
+                PlayerRow(player,()=>{selectedPeer=player;Go(3);});
+            }
         }else if(Guest){
             var p=peers[0];
-            Choice(Wire.Clean(p.name,18)+" · "+p.rtt+" ms",null);
+            PlayerRow(p,null);
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
         Choice("diagnostics",Diagnostics);
@@ -166,6 +170,7 @@ public sealed partial class Link {
         if(Now>=nextMenuCheck){
             nextMenuCheck=Now+.2f;
             if(lastMenuState!=MenuState())BuildPage();
+            else foreach(var row in roster)if(row.Value)row.Value.text=PlayerLabel(row.Key);
         }
     }
 }

@@ -169,18 +169,14 @@ public sealed partial class Link {
             var first=EndpointBody(roots,edge.from);var other=EndpointBody(roots,edge.to);
             if(!first || (!other && edge.to.index>=0)){skipped++;continue;}
             var end=edge.b;
-            if(!other){if(b.flip)end.x=-end.x;end+=b.pos;}
+            if(!other)end=first.transform.root.TransformPoint(edge.b);
             if(edge.kind>=22){
                 if(!other){skipped++;continue;}
                 var link=(LinkDeviceBehaviour)first.gameObject.AddComponent(savedKinds[edge.kind]);
                 link.Other=other.GetComponent<PhysicalBehaviour>();link.LocalOffset=edge.a;link.OtherLocalOffset=end;
             }else{
                 var wire=BuildWire(edge.kind,first,other,edge.a,end,Mathf.Max(0,edge.length),true);
-                if(wire is FixedJointWireBehaviour){
-                    var visual=edge.visual;
-                    if(!other){if(b.flip)visual.x=-visual.x;visual+=b.pos;}
-                    ((FixedJointWireBehaviour)wire).localRenderEndpoint=visual;
-                }
+                if(wire is FixedJointWireBehaviour)((FixedJointWireBehaviour)wire).localRenderEndpoint=edge.visual;
                 if(!wire)skipped++;
                 else{
                     if(edge.width>0)wire.WireWidth=edge.width;
