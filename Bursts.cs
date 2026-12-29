@@ -4,6 +4,9 @@ using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
     void PatchEffects(){
+        EffectHook(typeof(EMPBehaviour),"Activate","EmpFlash");
+        EffectHook(typeof(BalloonBehaviour),"Pop","PopBalloon");
+        PatchVisuals();
         foreach(var method in new[]{"Decal","Clear"})
             hooks.Patch(HarmonyLib.AccessTools.Method(typeof(DecalControllerBehaviour),method),null,new HarmonyLib.HarmonyMethod(typeof(Link),"MarkChanged"));
         EffectHook(typeof(AtomBombBehaviour),"Use","Atom",typeof(ActivationPropagation));
@@ -16,8 +19,17 @@ public sealed partial class Link {
     void EffectHook(Type type,string method,string hook,params Type[] args){
         try{Patch(type,method,hook,args);}catch(Exception e){Trace("Hook "+method+" skipped "+e.Message);}
     }
+    static void EmpFlash(EMPBehaviour __instance){
+        if(self && self.host && __instance.Effect)Burst(10,__instance.transform.position,Vector2.zero);
+    }
+    static void PopBalloon(BalloonBehaviour __instance,bool ___popped){
+        if(!self || !self.host || ___popped)return;
+        int id,index;
+        if(self.Address(__instance.GetComponent<Rigidbody2D>(),out id,out index) && id!=0)
+            Burst(11,__instance.transform.position,Vector2.zero,id,index);
+    }
     static void Atom(AtomBombBehaviour __instance){
-        if(self && self.host && __instance.enabled)Burst(8,__instance.transform.position,Vector2.zero);
+        if(self && self.host && __instance.enabled)Burst(8,__instance.transform.position,Vector2.zero,0,__instance.ExplosionPrefab && __instance.ExplosionPrefab.name=="ThermonuclearBombVFX"?1:0);
     }
     static void Vapour(SyringeExplosionBehaviour __instance){
         if(!self || !self.host)return;
@@ -47,13 +59,15 @@ public sealed partial class Link {
             Burst(4,__0,__1,id,index,__2);
     }
     float nextBurst;
-    int explosions,impacts;
+    int explosions,impacts,sparks;
     static void Burst(byte kind,Vector2 pos,Vector2 end,int id=0,int index=0,float size=0){
         if(!self || !self.host || !Valid(pos) || !Valid(end))return;
-        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.explosions=self.impacts=0;}
-        if(kind==3 || kind==4){if(++self.impacts>14)return;}
+        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.explosions=self.impacts=self.sparks=0;}
+        bool spark=kind==12 && index>=10 && index<=13;
+        if(spark){if(++self.sparks>10)return;}
+        else if(kind==3 || kind==4){if(++self.impacts>14)return;}
         else if(++self.explosions>32)return;
-        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},kind==3 || kind==4);}
+        try{self.All(Op.Burst,w=>{w.Write(kind);WritePos(w,pos);WritePos(w,end);w.Write(id);w.Write((byte)index);w.Write(Safe(size,1000));},spark || kind==3 || kind==4);}
         catch(Exception e){self.Trace("fx "+e.Message);}
     }
     void RenderBurst(BinaryReader r){
@@ -64,8 +78,26 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
+        if(kind==10){
+            var empAsset=Allowed("EMP Generator",true);
+            var emp=empAsset?empAsset.Prefab.GetComponentInChildren<EMPBehaviour>(true):null;
+            if(emp && emp.Effect)Instantiate(emp.Effect,pos,Quaternion.identity);
+            return;
+        }
+        if(kind==11){
+            var body=ResolveBody(id,index);
+            var balloon=body?body.GetComponent<BalloonBehaviour>():null;
+            if(balloon && balloon.PoppedEffect){
+                var pop=balloon.PoppedEffect;pop.transform.SetParent(null);pop.transform.position=pos;
+                var source=body.GetComponent<SpriteRenderer>();var particles=pop.GetComponent<ParticleSystem>();
+                if(source && source.sprite && particles){var shape=particles.shape;shape.texture=source.sprite.texture;}
+                pop.SetActive(true);if(particles)particles.Play(true);Destroy(pop,12);
+            }
+            return;
+        }
+        if(kind==12){ShowVisual(index,pos,end,size);return;}
         if(kind==8){
-            var asset=Allowed("Atom Bomb",true);
+            var asset=Allowed(index==1?"Fusion Bomb":"Atom Bomb",true);
             var atom=asset?asset.Prefab.GetComponentInChildren<AtomBombBehaviour>(true):null;
             if(atom && atom.ExplosionPrefab){
                 var fx=Instantiate(atom.ExplosionPrefab,pos,Quaternion.identity);

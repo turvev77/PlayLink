@@ -45,15 +45,19 @@ public sealed partial class Link {
         }
         room=null;excluded.Clear();startingScene=false;wanted=0;poll=0;
     }
+    void RoomFailure(string message){
+        status=message;
+        if(!quitting && !DialogBox.IsAnyDialogboxOpen)DialogBoxManager.Notification(message);
+    }
     void CreateRoom(){
         if(Active||request!=null||room.HasValue)return;
-        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){status="Steam недоступен";return;}
+        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){RoomFailure("Steam недоступен");return;}
         requestDeadline=Now+25;creating=true;status="Создаём комнату Steam…";Trace("create lobby");
         request=SteamMatchmaking.CreateLobbyAsync(4);
     }
     void JoinRoom(ulong id){
         if(id==0 || Active || request!=null || room.HasValue)return;
-        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){status="Steam недоступен";return;}
+        if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){RoomFailure("Steam недоступен");return;}
         requestDeadline=Now+25;creating=false;status="Входим в комнату…";Trace("join lobby");
         request=SteamMatchmaking.JoinLobbyAsync(id);
     }
@@ -64,7 +68,7 @@ public sealed partial class Link {
         return 0;
     }
     void RoomUpdate(){
-        if(request!=null && !request.IsCompleted && Now>=requestDeadline)CancelRequest("Steam не ответил. Попробуйте ещё раз.");
+        if(request!=null && !request.IsCompleted && Now>=requestDeadline){CancelRequest("Steam не ответил. Попробуйте ещё раз.");RoomFailure(status);}
         if(!SteamClient.IsValid)return;
         if(request==null || !request.IsCompleted)FinishCancelled();
         if(!readArgs){
@@ -73,7 +77,7 @@ public sealed partial class Link {
         }
         if(invite!=null){
             var s=invite;invite=null;ulong id;
-            if(ulong.TryParse(s,out id) && !Active && !room.HasValue){wanted=id;open=true;Trace("Steam join requested");}
+            if(ulong.TryParse(s,out id) && !Active && !room.HasValue){wanted=id;if(network && !inPause)ShowNetwork();Trace("Steam join requested");}
         }
         if(wanted!=0 && !Active && request==null && !room.HasValue){
             ulong id=wanted;wanted=0;JoinRoom(id);
@@ -81,21 +85,21 @@ public sealed partial class Link {
         if(request!=null && request.IsCompleted){
             var done=request;request=null;
             if(done.Status!=TaskStatus.RanToCompletion || !done.Result.HasValue){
-                status="Войти не удалось. Проверьте доступ и свободные места.";Trace("lobby failure "+done.Exception);return;
+                RoomFailure("Войти не удалось. Проверьте доступ и свободные места.");Trace("lobby failure "+done.Exception);return;
             }
             room=done.Result;var l=room.Value;
             if(creating){
                 if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("playlink",Wire.LobbyVersion) ||
                     !l.SetData("map",MapLoaderBehaviour.CurrentMap.UniqueIdentity) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
-                    LeaveRoom();status="Ошибка настройки комнаты";return;
+                    LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
                 l.SetJoinable(true);host=true;
                 SteamFriends.SetRichPresence("connect","+connect_lobby "+l.Id.Value);scene=Global.main;tab=0;Refresh();
                 status="Комната для друзей открыта";Trace("friends lobby ready");
             }else{
-                if(l.GetData("playlink")!=Wire.LobbyVersion){status="Разные версии PlayLink. Обновите мод на обоих ПК.";LeaveRoom();return;}
+                if(l.GetData("playlink")!=Wire.LobbyVersion){RoomFailure("Разные версии PlayLink. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    status="Нужен друг с PlayLink 0.1.13";LeaveRoom();return;
+                    RoomFailure("Нужен друг с PlayLink 0.1.14");LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){

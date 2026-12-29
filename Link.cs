@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.13")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.14")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -27,7 +27,7 @@ public sealed partial class Link : BaseUnityPlugin {
     readonly List<Peer> peers=new List<Peer>();
     static Link self;
     Harmony hooks;
-    bool host,open,installed,wasPaused,wasSlow;
+    bool host,open,wasPaused,wasSlow;
     Global scene,blocked;
     float tick,heartbeat,cursorTick,scanAt; uint cursorSeq;
     string status="Steam";
@@ -48,9 +48,10 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
             Patch(typeof(SteamworksInitialiser),"OnDestroy","SteamDestroy",Type.EmptyTypes);
             Patch(typeof(SceneSwitchBehaviour),"Switch","Switching",Type.EmptyTypes);
+            Patch(typeof(Global),"ClosePauseMenu","ResumeInput",Type.EmptyTypes);
             PatchVanilla();PatchEffects();PatchDevices();
-            installed=true;
-            Logger.LogInfo("PlayLink ready. F8 / game "+GameInfo.Version);
+
+            Logger.LogInfo("PlayLink ready. Multiplayer / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
     }
     void Patch(Type t,string method,string prefix,Type[] args){
@@ -76,7 +77,7 @@ public sealed partial class Link : BaseUnityPlugin {
     static void Switching(){
         if(self && self.request!=null)self.CancelRequest("Подключение отменено");
         if(self && self.Active && !self.startingScene && self.loading==null){
-            self.Stop();self.open=false;
+            self.Stop();self.CloseNetwork();
         }
     }
     void OnApplicationQuit(){
@@ -116,13 +117,13 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(scene.SlowMotion!=wasSlow)scene.ToggleSlowmotion();
             }
         }
-        status=reason; Log(reason);open=true;
+        status=reason; Log(reason);
     }
     void Stop(){
         if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
-        lines.Clear();draft="";drag=false;
+        lines.Clear();drag=false;
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
         if(fast && (Now<p.resume || p.backlog.Count>0))return false;
@@ -168,8 +169,8 @@ public sealed partial class Link : BaseUnityPlugin {
     void Update(){
         try{
             if(quitting)return;
-            MenuTick();if(Input.GetKeyDown(KeyCode.F8)){open=!open;if(open){Refresh();}}
-            RoomUpdate();Block(open);
+            MenuTick();
+            RoomUpdate();
             if(!Active)return;
             if(Guest && loading!=null){FinishMap();return;}
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
@@ -219,7 +220,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.13 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.14 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -235,7 +236,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f);Frames();}
                 PublishDetails();
             }
-        }catch(Exception e){Logger.LogError(e);Stop();open=true;status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
+        }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
     }
     bool Shed(Peer p,byte op){
         if(p.packets<=(host?100:900) || (op!=(byte)Op.Cursor && op!=(byte)Op.Frame && op!=(byte)Op.Time))return false;

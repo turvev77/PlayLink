@@ -6,7 +6,7 @@ internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remo
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=12;
+    internal const byte Version=13;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // One extra datagram protects a complete physics tick from a single lost fragment.
     internal static byte[] Parity(System.Collections.Generic.IList<byte[]> fragments){
@@ -83,4 +83,5 @@ internal static class Wire {
     }
 }
 }
+
 
