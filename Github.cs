@@ -33,10 +33,22 @@ public static partial class Package {
         var ms=new MemoryStream();
         using(var input=typeof(Package).Assembly.GetManifestResourceStream("loader.zip"))input.CopyTo(ms);
         if(!remove){
-            var info=new JavaScriptSerializer().Deserialize<Info>(Encoding.UTF8.GetString(Fetch("https://api.github.com/repositories/1513743378/releases/latest",1048576)));
+            Info info;
+            try{info=new JavaScriptSerializer().Deserialize<Info>(Encoding.UTF8.GetString(Fetch("https://api.github.com/repositories/1513743378/releases/latest",1048576)));}
+            catch(WebException error){
+                var response=error.Response as HttpWebResponse;
+                if(response==null || ((int)response.StatusCode!=403 && (int)response.StatusCode!=429))throw;
+                response.Close();
+                // Only accept the exact tested DLL if GitHub limits the metadata request.
+                // A different latest build fails verification instead of downgrading the client.
+                info=new Info{tag_name="v0.1.17",assets=new[]{new Asset{
+                    name="PPGO.dll",size=151040,digest="sha256:0d92c563e5bf6ae6ba9d77181f0f1f66992ea487b2bf349ee1cde928da9190c1",
+                    browser_download_url="https://github.com/turvev77/PlayLink/releases/latest/download/PPGO.dll"
+                }}};
+            }
             Require(!info.draft && !info.prerelease && info.assets!=null,"Нет опубликованного релиза.");
             Asset a=info.assets.SingleOrDefault(x=>x.name=="PPGO.dll");
-            Require(a!=null && a.size>0 && a.size<=8388608 && System.Text.RegularExpressions.Regex.IsMatch(a.browser_download_url,@"^https://github\.com/turvev77/[A-Za-z0-9._-]+/releases/download/[^/]+/PPGO\.dll$"),"Нет подходящего PPGO.dll");
+            Require(a!=null && a.size>0 && a.size<=8388608 && System.Text.RegularExpressions.Regex.IsMatch(a.browser_download_url,@"^https://github\.com/turvev77/[A-Za-z0-9._-]+/releases/(?:download/[^/]+|latest/download)/PPGO\.dll$"),"Нет подходящего PPGO.dll");
             var bytes=Fetch(a.browser_download_url,8388608);
             Require(bytes.Length==a.size && String.Equals(a.digest,"sha256:"+Hash(new MemoryStream(bytes)),StringComparison.OrdinalIgnoreCase),"Проверка SHA-256 не пройдена. Изменений нет.");
             Release=info.tag_name;
@@ -47,5 +59,8 @@ public static partial class Package {
         ms.Position=0;return ms;
     }
 }
+
+
+
 
 
