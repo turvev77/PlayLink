@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.14")]
+[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.15")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -50,6 +50,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(SceneSwitchBehaviour),"Switch","Switching",Type.EmptyTypes);
             Patch(typeof(Global),"ClosePauseMenu","ResumeInput",Type.EmptyTypes);
             PatchVanilla();PatchEffects();PatchDevices();
+            PatchChatKeys();
 
             Logger.LogInfo("PlayLink ready. Multiplayer / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
@@ -109,7 +110,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         Trace("end tx="+p.sent+" rx="+p.received+" ready="+p.ready);
         Release(p);peers.Remove(p);
-        if(!host){otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
+        if(!host){CloseChat();otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
             ClearWorld();
             if(scene && scene==Global.main){
@@ -123,7 +124,7 @@ public sealed partial class Link : BaseUnityPlugin {
         if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
-        lines.Clear();drag=false;
+        CloseChat();drag=false;
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
         if(fast && (Now<p.resume || p.backlog.Count>0))return false;
@@ -169,6 +170,7 @@ public sealed partial class Link : BaseUnityPlugin {
     void Update(){
         try{
             if(quitting)return;
+            ChatTick();
             MenuTick();
             RoomUpdate();
             if(!Active)return;
@@ -220,7 +222,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.14 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.15 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -314,8 +316,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(Now<p.nextChat)return;
                 p.nextChat=Now+(host?0.4f:0);
                 string msg=Wire.Clean(Wire.Str(r,150),150);
-                if(host){msg=p.name+" · "+Wire.Clean(msg);foreach(var other in peers)if(other.ready && other!=p)Send(other,Op.Chat,w=>w.Write(msg));}
-                Log(msg);return;
+                ReceiveChat(p,msg);return;
         }
         if(host){
             if(op==Op.Clock){

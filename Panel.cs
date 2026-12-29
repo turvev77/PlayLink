@@ -5,12 +5,10 @@ using Steamworks;
 using UnityEngine;
 namespace PlayLink {
 public sealed partial class Link {
-    readonly Queue<string> lines=new Queue<string>();
     
     Friend[] friends=new Friend[0];
 
-    float lastLine;
-    void Log(string s){lines.Enqueue(Wire.Clean(s,150));while(lines.Count>5)lines.Dequeue();lastLine=Now;}
+    void Log(string s){if(Global.main)NotificationControllerBehaviour.Show(Wire.Clean(s,150));}
     void Refresh(){
         friends=SteamClient.IsValid ? SteamFriends.GetFriends().Where(f=>f.IsOnline).OrderByDescending(f=>f.IsPlayingThisGame).ToArray():new Friend[0];
     }
@@ -55,11 +53,7 @@ public sealed partial class Link {
         int n=0;
         foreach(var p in peers)if(p.ready)DrawPointer(p,n++==0?Color.cyan:Color.white);
         foreach(var p in otherPlayers.Values)DrawPointer(p,n++==1?Color.green:Color.yellow);
-        if(lines.Count>0 && Now-lastLine<5){
-            var style=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,richText=false};
-            string msg=lines.Last();float width=Mathf.Min(Screen.width-20,style.CalcSize(new GUIContent(msg)).x+28);
-            GUI.Box(new Rect((Screen.width-width)/2,Screen.height-90,width,32),msg,style);
-        }
+
     }
 }
 }

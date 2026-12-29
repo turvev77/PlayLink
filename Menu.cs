@@ -109,42 +109,29 @@ public sealed partial class Link {
         if(host){
             Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
             Choice("players ("+(1+peers.Count)+"/4)",()=>Go(2));
-            Choice("invite by name",()=>Go(1));
         }else if(Guest){
             var p=peers[0];
             Choice(Wire.Clean(p.name,18)+" · "+p.rtt+" ms",null);
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
-        Choice("chat",Chat);
         Choice("diagnostics",Diagnostics);
         Choice(host?"close game room":"disconnect",()=>{Stop();CloseNetwork();});
         Choice("back",Back);
     }
     void RoomsList(){
         Refresh();
-        var list=host?friends.Where(f=>!peers.Any(p=>p.id==f.Id.Value)).ToArray():
-            friends.Where(f=>RoomId(f)!=0).GroupBy(RoomId).Select(g=>g.First()).ToArray();
+        var list=friends.Where(f=>RoomId(f)!=0).GroupBy(RoomId).Select(g=>g.First()).ToArray();
         if(listPage*4>=list.Length)listPage=0;
         foreach(var friend in list.Skip(listPage*4).Take(4)){
             var f=friend;ulong id=RoomId(f);
             Choice(Wire.Clean(f.Name,24),()=>{
-                if(host && room.HasValue){excluded.Remove(f.Id.Value);DialogBoxManager.Notification(room.Value.InviteFriend(f.Id)?"Invitation sent":"Invitation failed");}
-                else if(id!=0){pickingMap=false;JoinRoom(id);BuildPage();}
+                if(id!=0){pickingMap=false;JoinRoom(id);BuildPage();}
             });
         }
-        if(list.Length==0)Choice(host?"no friends online":"no games found",null);
+        if(list.Length==0)Choice("no games found",null);
         if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
         if((listPage+1)*4<list.Length)Choice("next",()=>{listPage++;BuildPage();});
         Choice("refresh",BuildPage);Choice("back",Back);
-    }
-    void Chat(){
-        DialogBox box=null;
-        box=DialogBoxManager.TextEntry(string.Join("\n",lines.Select(x=>Wire.Clean(x,65)).ToArray()),"message",
-            new DialogButton("send",true,()=>{
-                if(!box || !Active)return;
-                string msg=Wire.Clean(box.EnteredText).Trim();if(msg.Length==0)return;
-                All(Op.Chat,w=>w.Write(host?Wire.Clean(SteamClient.Name,24)+" · "+msg:msg));Log("You · "+msg);
-            }),new DialogButton("cancel",true));
     }
     void Diagnostics(){
         var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+" ms   "+p.drops+" dropped").ToArray());

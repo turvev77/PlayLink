@@ -233,6 +233,7 @@ public sealed partial class Link {
         }
     }
     void LateUpdate(){
+        FinishChatFrame();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
@@ -248,7 +249,7 @@ public sealed partial class Link {
     void Controls(){
         var p=peers[0];Vector2 pos=scene.MousePosition;
         float previousTurn=turnInput;turnInput=0;
-        if(drag && (!Input.GetMouseButton(0)||open || !Valid(pos) || !(CurrentTool() is DragTool))){drag=false;ActionPacket(p,Act.Drop,Vector2.zero);}
+        if(drag && (!Input.GetMouseButton(0)||typing || open || !Valid(pos) || !(CurrentTool() is DragTool))){drag=false;ActionPacket(p,Act.Drop,Vector2.zero);}
         if(open || Global.ActiveUiBlock || scene.GetPausedMenu() || (EventSystem.current && EventSystem.current.IsPointerOverGameObject()))return;
         if(!p.edit)return;
         if(!Valid(pos))return;

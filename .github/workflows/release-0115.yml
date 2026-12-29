@@ -1,0 +1,33 @@
+name: Publish PlayLink 0.1.15
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0115.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify tested package and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=PlayLink-0.1.15-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/dd62c11d47c8d9bb82c60ae4f71db1dcef709ab0" --jq .content | base64 --decode > "$archive"
+          echo "6fde980bdc1a2a4e8879e8fa06e87a08449666db3d78c8844f9a5508cb21c635  $archive" | sha256sum -c -
+          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
+          gh release download v0.1.14 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
+          echo '048aa633b4d4c40d1f9cb185e65a1758796802f7084d0c8079b4547e2ffd7cec  PlayLink.dll' | sha256sum -c -
+          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
+          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
+          cat > notes.md <<'END'
+          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
+
+
+          END
+          gh release create v0.1.15 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.1.15 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip
