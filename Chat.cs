@@ -4,7 +4,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using Steamworks;
 using TMPro;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     TMP_InputField chatField;
     VerticalLayoutGroup feed;
@@ -136,3 +136,4 @@ public sealed partial class Link {
     void OnApplicationFocus(bool focused){if(!focused)CloseChat();}
 }
 }
+

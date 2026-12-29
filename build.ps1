@@ -6,7 +6,7 @@ $refs=@('Assembly-CSharp','Facepunch.Steamworks.Win64','UnityEngine','UnityEngin
 $refs+="/r:$core\BepInEx.dll"
 $refs+="/r:$core\0Harmony.dll"
 $files=Get-ChildItem "$PSScriptRoot\*.cs" | Where-Object Name -NotIn "Github.cs","Setup.cs","Package.cs","tests.cs" | ForEach-Object FullName
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /optimize+ "/out:$PSScriptRoot\PlayLink.dll" @refs @files
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /optimize+ "/out:$PSScriptRoot\PPGO.dll" @refs @files
 if ($LASTEXITCODE) {throw 'Build failed'}
 
 

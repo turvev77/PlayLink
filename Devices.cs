@@ -5,7 +5,7 @@ using System.Reflection;
 using UnityEngine;
 using HarmonyLib;
 
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     readonly System.Collections.Generic.HashSet<MonoBehaviour> replicas=new System.Collections.Generic.HashSet<MonoBehaviour>();
     void PatchDevices(){
@@ -158,3 +158,4 @@ public sealed partial class Link {
     }
 }
 }
+

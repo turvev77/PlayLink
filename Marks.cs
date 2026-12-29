@@ -4,7 +4,7 @@ using System.Linq;
 using UnityEngine;
 using HarmonyLib;
 
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     static readonly System.Reflection.FieldInfo holderField=AccessTools.Field(typeof(DecalControllerBehaviour),"decalHolder");
     static readonly System.Reflection.MethodInfo addMark=AccessTools.Method(typeof(DecalControllerBehaviour),"Decal");
@@ -85,4 +85,5 @@ public sealed partial class Link {
     }
 }
 }
+
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Linq;
@@ -12,7 +12,7 @@ public static partial class Package {
     public class Info {public string tag_name; public bool draft,prerelease; public Asset[] assets;}
     static byte[] Fetch(string url,int limit){
         var req=(HttpWebRequest)WebRequest.Create(url);
-        req.UserAgent="PlayLink-Windows/1.0";req.Timeout=30000;req.ReadWriteTimeout=30000;
+        req.UserAgent="PPGO-Windows/1.0";req.Timeout=30000;req.ReadWriteTimeout=30000;
         req.MaximumAutomaticRedirections=4;
         using(var res=(HttpWebResponse)req.GetResponse())
         using(var input=res.GetResponseStream())
@@ -26,17 +26,17 @@ public static partial class Package {
     static bool Owned(string path){
         string h=Hash(path);
         if(h=="1425C4E68B9439C12199BDD9F01CE647BB55CEC6B76B3E1738EA1F67CF80CDD8" || h=="2EA51AF2DC6EE448FF174EC2214205982C275E190132F7E9D876D1B8FC81F140")return true;
-        try{return AssemblyName.GetAssemblyName(path).Name=="PlayLink";}catch{return false;}
+        try{return AssemblyName.GetAssemblyName(path).Name=="PPGO";}catch{return false;}
     }
     static MemoryStream Bundle(bool remove){
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var ms=new MemoryStream();
         using(var input=typeof(Package).Assembly.GetManifestResourceStream("loader.zip"))input.CopyTo(ms);
         if(!remove){
-            var info=new JavaScriptSerializer().Deserialize<Info>(Encoding.UTF8.GetString(Fetch("https://api.github.com/repos/turvev77/PlayLink/releases/latest",1048576)));
+            var info=new JavaScriptSerializer().Deserialize<Info>(Encoding.UTF8.GetString(Fetch("https://api.github.com/repositories/1513743378/releases/latest",1048576)));
             Require(!info.draft && !info.prerelease && info.assets!=null,"Нет опубликованного релиза.");
-            Asset a=info.assets.SingleOrDefault(x=>x.name=="PlayLink.dll");
-            Require(a!=null && a.size>0 && a.size<=8388608 && a.browser_download_url.StartsWith("https://github.com/turvev77/PlayLink/releases/download/",StringComparison.Ordinal),"Нет подходящего PlayLink.dll");
+            Asset a=info.assets.SingleOrDefault(x=>x.name=="PPGO.dll");
+            Require(a!=null && a.size>0 && a.size<=8388608 && System.Text.RegularExpressions.Regex.IsMatch(a.browser_download_url,@"^https://github\.com/turvev77/[A-Za-z0-9._-]+/releases/download/[^/]+/PPGO\.dll$"),"Нет подходящего PPGO.dll");
             var bytes=Fetch(a.browser_download_url,8388608);
             Require(bytes.Length==a.size && String.Equals(a.digest,"sha256:"+Hash(new MemoryStream(bytes)),StringComparison.OrdinalIgnoreCase),"Проверка SHA-256 не пройдена. Изменений нет.");
             Release=info.tag_name;
@@ -47,3 +47,5 @@ public static partial class Package {
         ms.Position=0;return ms;
     }
 }
+
+

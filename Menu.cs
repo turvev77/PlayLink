@@ -5,7 +5,7 @@ using Steamworks;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     Button play,network;
     GameObject[] originals;
@@ -22,8 +22,12 @@ public sealed partial class Link {
         var hint=b.GetComponent<HasTooltipBehaviour>();if(hint)Destroy(hint);
         var text=b.GetComponent<TextMeshProUGUI>();
         text.richText=false;text.enableWordWrapping=false;
-        text.text=label;text.enableAutoSizing=true;text.fontSizeMax=play.GetComponent<TextMeshProUGUI>().fontSize;
-        text.fontSizeMin=Mathf.Min(17,text.fontSizeMax);text.overflowMode=TextOverflowModes.Ellipsis;
+        text.enableAutoSizing=false;text.fontSize=play.GetComponent<TextMeshProUGUI>().fontSize;
+        text.text=label;text.overflowMode=TextOverflowModes.Ellipsis;
+        // Keep the native layout width so the left edge stays aligned with Play.
+        var margin=text.margin;
+        margin.z-=Mathf.Clamp(((RectTransform)play.transform.parent.GetComponentInParent<Canvas>().rootCanvas.transform).rect.width-260,0,240);
+        text.margin=margin;
         b.onClick=new Button.ButtonClickedEvent();
         if(action!=null)b.onClick.AddListener(()=>{if(b && b.gameObject.activeInHierarchy)action();});
         else b.interactable=false;
@@ -32,9 +36,33 @@ public sealed partial class Link {
     readonly Dictionary<Peer,TextMeshProUGUI> roster=new Dictionary<Peer,TextMeshProUGUI>();
     string PlayerLabel(Peer p){return Wire.Clean(p.name,18)+" · "+(p.ready?p.rtt+" ms":"…");}
     void PlayerRow(Peer p,Action action){
-        roster[p]=Choice(PlayerLabel(p),action).GetComponent<TextMeshProUGUI>();
+        var row=Choice(PlayerLabel(p),action);
+        var colors=row.colors;
+        colors.normalColor=colors.disabledColor;
+        colors.selectedColor=colors.normalColor;
+        row.colors=colors;
+        roster[p]=row.GetComponent<TextMeshProUGUI>();
+    }
+    RectTransform rosterGap,backGap;
+    void BackRow(){
+        backGap=Gap("Back spacing",1f);
+        Choice("back",Back);
+    }
+    void SeparateRoster(){
+        rosterGap=Gap("Roster spacing",.42f);
+    }
+    RectTransform Gap(string title,float fraction){
+        var gap=(RectTransform)new GameObject(title,typeof(RectTransform),typeof(LayoutElement)).transform;
+        gap.SetParent(play.transform.parent,false);
+        float height=((RectTransform)play.transform).rect.height*fraction;
+        gap.sizeDelta=new Vector2(1,height);
+        var layout=gap.GetComponent<LayoutElement>();
+        layout.minHeight=layout.preferredHeight=height;
+        return gap;
     }
     void ResetRows(){
+        if(backGap){backGap.gameObject.SetActive(false);Destroy(backGap.gameObject);backGap=null;}
+        if(rosterGap){rosterGap.gameObject.SetActive(false);Destroy(rosterGap.gameObject);rosterGap=null;}
         roster.Clear();
         foreach(var b in rows)if(b){b.gameObject.SetActive(false);Destroy(b.gameObject);}
         rows.Clear();
@@ -86,7 +114,7 @@ public sealed partial class Link {
         }
         if(loadingScene){Choice("loading…",null);return;}
         if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){
-            Choice("steam offline",null);Choice("retry",BuildPage);Choice("back",Back);return;
+            Choice("steam offline",null);Choice("retry",BuildPage);BackRow();return;
         }
         if(tab==1){RoomsList();return;}
         if(!Active){
@@ -94,7 +122,7 @@ public sealed partial class Link {
                 if(inPause){CreateRoom();BuildPage();}
                 else{CloseNetwork();play.onClick.Invoke();pickingMap=true;}
             });
-            Choice("join game",()=>Go(1));Choice("back",Back);return;
+            Choice("join game",()=>Go(1));BackRow();return;
         }
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
         if(tab==3 && host && peers.Contains(selectedPeer)){
@@ -104,23 +132,24 @@ public sealed partial class Link {
             Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
             Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
             Choice("kick",()=>{excluded.Add(p.id);Remove(p,"Player removed");Go(0);});
-            Choice("back",Back);return;
+            BackRow();return;
         }
         if(host){
-            Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
             Choice(Wire.Clean(SteamClient.Name,18)+" · host",null);
             foreach(var p in peers.ToArray()){
                 var player=p;
                 PlayerRow(player,()=>{selectedPeer=player;Go(3);});
             }
+            SeparateRoster();
+            Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
         }else if(Guest){
             var p=peers[0];
-            PlayerRow(p,null);
+            PlayerRow(p,null);SeparateRoster();
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
         Choice("diagnostics",Diagnostics);
         Choice(host?"close game room":"disconnect",()=>{Stop();CloseNetwork();});
-        Choice("back",Back);
+        BackRow();
     }
     void RoomsList(){
         Refresh();
@@ -135,12 +164,12 @@ public sealed partial class Link {
         if(list.Length==0)Choice("no games found",null);
         if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
         if((listPage+1)*4<list.Length)Choice("next",()=>{listPage++;BuildPage();});
-        Choice("refresh",BuildPage);Choice("back",Back);
+        Choice("refresh",BuildPage);BackRow();
     }
     void Diagnostics(){
         var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+" ms   "+p.drops+" dropped").ToArray());
         DialogBoxManager.Dialog("Steam Relay   "+SteamNetworkingUtils.Status+"\n"+count+" bodies\n"+info,
-            new DialogButton("copy log path",true,()=>GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PlayLink.log")),
+            new DialogButton("copy log path",true,()=>GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PPGO.log")),
             new DialogButton("back",true));
     }
     void MenuTick(){

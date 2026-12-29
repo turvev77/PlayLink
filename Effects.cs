@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     class Effects {
         public SpriteRenderer[] sprites;
@@ -249,3 +249,4 @@ public sealed partial class Link {
     }
 }
 }
+

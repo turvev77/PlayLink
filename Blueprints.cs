@@ -3,7 +3,7 @@ using System.Linq;
 using System.IO;
 using System.Collections.Generic;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     class Build {
         public byte[] buffer;public int used;public float expires;
@@ -206,3 +206,4 @@ public sealed partial class Link {
     }
 }
 }
+

@@ -1,7 +1,7 @@
 // Compile this file together with src/Wire.cs using the .NET Framework C# compiler.
 using System;
 using System.IO;
-using PlayLink;
+using PPGO;
 using System.Linq;
 class ProtocolTests {
     static int checks;
@@ -77,6 +77,7 @@ class ProtocolTests {
         Console.WriteLine("Passed: "+checks);
     }
 }
+
 
 
 

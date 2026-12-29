@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Collections.Generic;
@@ -9,11 +9,11 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("PlayLink • GitHub Releases")]
-[assembly: AssemblyProduct("PlayLink")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyTitle("PPGO • GitHub Releases")]
+[assembly: AssemblyProduct("PPGO")]
+[assembly: AssemblyVersion("0.1.17.0")]
 public static partial class Package {
-    public const string Game="People Playground", Mod=@"BepInEx\plugins\PlayLink.dll", Docs=@"BepInEx\PlayLink-Licenses\";
+    public const string Game="People Playground", Mod=@"BepInEx\plugins\PPGO.dll", Docs=@"BepInEx\PPGO-Licenses\";
     const string GameHash="D27C34AE29805CD1EBC4419F8C6BA3621357C7BA38FF16706FB6E85674DD1D97";
     public static string Find(){
         var paths=new List<string>();
@@ -61,10 +61,10 @@ public static partial class Package {
             var entries=zip.Entries.Where(x=>x.Name.Length!=0).ToDictionary(x=>x.FullName.Replace('/','\\'),x=>x);
             var modPath=FileAt(root,Mod);
             if(remove){
-                Require(File.Exists(modPath),"PlayLink.dll не найден в этой папке.");
+                Require(File.Exists(modPath),"PPGO.dll не найден в этой папке.");
                 Require(Owned(modPath),"Неизвестная DLL. Удаление отменено.");
                 File.Delete(modPath);
-                return "PlayLink удалён. BepInEx и документация сохранены.";
+                return "PPGO удалён. BepInEx и документация сохранены.";
             }
             string gameDll=FileAt(root,@"People Playground_Data\Managed\Assembly-CSharp.dll");
             Require(File.Exists(gameDll)&&Hash(gameDll)==GameHash,"Нужна сборка People Playground 1.28.81 для Windows из комплекта Steam 27681857. Файлы этой игры отличаются.");
@@ -91,10 +91,15 @@ public static partial class Package {
                     using(var input=pair.Value.Open())Require(Hash(path)==Hash(input),"Обнаружен другой файл "+key+". Установка отменена без перезаписи.");
                 }else plan.Add(key);
             }
-            if(plan.Count==0)return "PlayLink "+Release+" уже установлен. Откройте карту и нажмите F8.";
+            var legacy=FileAt(root,@"BepInEx\plugins\PlayLink.dll");
+            bool migrate=File.Exists(legacy);
+            if(migrate)Require(AssemblyName.GetAssemblyName(legacy).Name=="PlayLink","Неизвестный файл старой версии. Изменения отменены.");
+            var backup=FileAt(root,@"BepInEx\PPGO-previous-"+Guid.NewGuid().ToString("N")+".dll.bak");
+            if(plan.Count==0 && !migrate)return "PPGO "+Release+" уже установлен. Выберите multiplayer в главном меню.";
             var created=new List<string>();
             var dirs=new Stack<string>();
             try{
+                if(migrate)File.Move(legacy,backup);
                 foreach(var key in plan.OrderBy(k=>k=="winhttp.dll"?2:k==Mod?1:0)){
                     string path=FileAt(root,key);
                     var needed=new Stack<string>();
@@ -109,14 +114,17 @@ public static partial class Package {
                     if(upgrade && key==Mod)File.Replace(path,modPath,null);
                 }
             }catch{
+                if(migrate && File.Exists(backup) && !File.Exists(legacy))File.Move(backup,legacy);
                 foreach(var path in created.AsEnumerable().Reverse())try{File.Delete(path);}catch{}
                 foreach(var dir in dirs)try{Directory.Delete(dir,false);}catch{}
                 throw;
             }
-            return Release+"  "+(existing?"PlayLink установлен. Существующий BepInEx сохранён.":"PlayLink и BepInEx установлены.")+" Запустите игру, откройте карту и нажмите F8.";
+            return Release+"  "+(existing?"PPGO установлен. Существующий BepInEx сохранён.":"PPGO и BepInEx установлены.")+" Запустите игру, выберите multiplayer в главном меню.";
         }
     }
 }
+
+
 
 
 

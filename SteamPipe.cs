@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using Steamworks;
 using Steamworks.Data;
-namespace PlayLink {
+namespace PPGO {
 // Flat API from the game's steam_api64.dll. Read only the fixed message header.
 internal static class SteamPipe {
     const string Lib="steam_api64";
@@ -43,3 +43,4 @@ internal static class SteamPipe {
     }
 }
 }
+

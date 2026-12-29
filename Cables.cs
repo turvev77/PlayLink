@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEngine;
 using HarmonyLib;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     static readonly Type[] tools={typeof(CableWireTool),typeof(RigidWireTool),typeof(CopperWireTool),typeof(EnergyWireTool),
         typeof(BloodWireTool),typeof(ChainWireTool),typeof(FixedCableTool),typeof(SpringWireTool),typeof(StrongSpringWireTool),
@@ -299,3 +299,4 @@ public sealed partial class Link {
     }
 }
 }
+

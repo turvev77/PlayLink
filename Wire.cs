@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
-namespace PlayLink {
+namespace PPGO {
 internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair }
 internal static class Wire {
@@ -83,5 +83,6 @@ internal static class Wire {
     }
 }
 }
+
 
 

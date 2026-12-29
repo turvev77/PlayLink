@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     // IDs are local to this protocol. Never resolve a resource name supplied by a peer.
     static readonly string[] visualNames={
@@ -99,3 +99,4 @@ public sealed partial class Link {
     }
 }
 }
+

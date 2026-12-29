@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     Map pendingMap;
     AsyncOperation loading;
@@ -12,12 +12,12 @@ public sealed partial class Link {
         Logger.LogInfo("[net "+Now.ToString("F1")+"] "+message);
         if(logFailed)return;
         try{
-            var path=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PlayLink.log");
+            var path=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PPGO.log");
             if(System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length>2097152){
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.1.16 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.1.17 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
@@ -50,3 +50,4 @@ public sealed partial class Link {
     }
 }
 }
+

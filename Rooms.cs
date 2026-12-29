@@ -6,7 +6,7 @@ using Steamworks;
 using Steamworks.Data;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     Lobby? room;
     Task<Lobby?> request;
@@ -89,7 +89,7 @@ public sealed partial class Link {
             }
             room=done.Result;var l=room.Value;
             if(creating){
-                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("playlink",Wire.LobbyVersion) ||
+                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("ppgo",Wire.LobbyVersion) ||
                     !l.SetData("map",MapLoaderBehaviour.CurrentMap.UniqueIdentity) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
@@ -97,9 +97,9 @@ public sealed partial class Link {
                 SteamFriends.SetRichPresence("connect","+connect_lobby "+l.Id.Value);scene=Global.main;tab=0;Refresh();
                 status="Комната для друзей открыта";Trace("friends lobby ready");
             }else{
-                if(l.GetData("playlink")!=Wire.LobbyVersion){RoomFailure("Разные версии PlayLink. Обновите мод на обоих ПК.");LeaveRoom();return;}
+                if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PlayLink 0.1.16");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.1.17");LeaveRoom();return;
                 }
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
@@ -129,3 +129,4 @@ public sealed partial class Link {
     }
 }
 }
+

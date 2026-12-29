@@ -4,7 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     readonly Dictionary<uint,byte[][]> pendingFrames=new Dictionary<uint,byte[][]>();
     readonly Dictionary<uint,byte[]> repair=new Dictionary<uint,byte[]>();
@@ -66,7 +66,7 @@ public sealed partial class Link {
         p.hand=null;p.grip=null;p.held=null;p.turn=0;p.holdingAngle=false;
     }
     void BeginGrab(Peer p,Vector2 pos){
-        var h=p.hand=new GameObject("PlayLink Drag").AddComponent<Rigidbody2D>();
+        var h=p.hand=new GameObject("PPGO Drag").AddComponent<Rigidbody2D>();
         h.position=pos;h.transform.position=pos;h.gravityScale=0;h.freezeRotation=true;
         h.mass=Mathf.Max(.0001f,p.held.mass*10);h.drag=150;h.angularDrag=150;
         var j=p.grip=h.gameObject.AddComponent<HingeJoint2D>();
@@ -115,3 +115,4 @@ public sealed partial class Link {
     }
 }
 }
+

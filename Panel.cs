@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Steamworks;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     
     Friend[] friends=new Friend[0];
@@ -43,33 +43,26 @@ public sealed partial class Link {
     }
     Texture2D pointerIcon;
     static Texture2D MakePointer(){
-        string[] pixels={
-            "#",
-            "##",
-            "#o#",
-            "#oo#",
-            "#ooo#",
-            "#oooo#",
-            "#ooooo#",
-            "#oooooo#",
-            "#ooooooo#",
-            "#oooooooo#",
-            "#ooooooooo#",
-            "#oooooo#####",
-            "#ooo#oo#",
-            "#oo##ooo#",
-            "#o#  #oo#",
-            "##   #ooo#",
-            "      #oo#",
-            "      ###"
-        };
-        var icon=new Texture2D(12,pixels.Length,TextureFormat.RGBA32,false);
-        icon.filterMode=FilterMode.Point;icon.wrapMode=TextureWrapMode.Clamp;
-        for(int y=0;y<pixels.Length;y++)for(int x=0;x<12;x++){
-            char ch=x<pixels[y].Length?pixels[y][x]:' ';
-            icon.SetPixel(x,pixels.Length-1-y,ch=='#'?Color.black:ch=='o'?Color.white:Color.clear);
+        // Rasterise the outline at 4x so small fractional UI scales keep a smooth edge.
+        var shape=new[]{new Vector2(.35f,.2f),new Vector2(10.85f,9.7f),
+            new Vector2(6.6f,9.7f),new Vector2(8.95f,14.4f),new Vector2(5.85f,15.95f),
+            new Vector2(3.55f,11.1f),new Vector2(.35f,14.1f)};
+        const int zoom=4,w=11*zoom,h=16*zoom;
+        var icon=new Texture2D(w,h,TextureFormat.RGBA32,true);
+        icon.filterMode=FilterMode.Trilinear;icon.wrapMode=TextureWrapMode.Clamp;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            var sample=new Vector2((x+.5f)/zoom,(y+.5f)/zoom);
+            bool inside=false;
+            float distance=100;
+            for(int i=0;i<shape.Length;i++){
+                var a=shape[i];var b=shape[(i+1)%shape.Length];var edge=b-a;
+                if((a.y>sample.y)!=(b.y>sample.y) && sample.x<a.x+(sample.y-a.y)*edge.x/edge.y)inside=!inside;
+                var closest=a+edge*Mathf.Clamp01(Vector2.Dot(sample-a,edge)/edge.sqrMagnitude);
+                distance=Mathf.Min(distance,(sample-closest).sqrMagnitude);
+            }
+            icon.SetPixel(x,h-1-y,!inside?Color.clear:distance<.72f?Color.black:Color.white);
         }
-        icon.Apply(false,true);return icon;
+        icon.Apply(true,true);return icon;
     }
     void DrawPointer(Peer p,Color color){
         if(p.cursorSeq==0 || Now-p.lastPointer>=1)return;
@@ -77,13 +70,13 @@ public sealed partial class Link {
         if(v.z<0 || v.x<0 || v.y<0 || v.x>Screen.width || v.y>Screen.height)return;
         if(!pointerIcon)pointerIcon=MakePointer();
         float x=Mathf.Round(v.x),y=Mathf.Round(Screen.height-v.y);
-        float scale=Mathf.Clamp(Screen.height/1080f,1,2.5f);
+        float scale=Mathf.Clamp(Screen.height/1440f,.88f,1.65f);
         var saved=GUI.color;
         GUI.color=color;
-        GUI.DrawTexture(new Rect(x,y,12*scale,18*scale),pointerIcon);
+        GUI.DrawTexture(new Rect(x,y,11*scale,16*scale),pointerIcon);
         var label=new GUIContent(p.name);
         var size=GUI.skin.label.CalcSize(label);
-        float left=x+13*scale;
+        float left=x+12*scale;
         if(left+size.x>Screen.width)left=x-size.x-3;
         var box=new Rect(Mathf.Max(0,left),Mathf.Min(y+8*scale,Screen.height-size.y-2),size.x+1,size.y+1);
         GUI.color=Color.black;GUI.Label(new Rect(box.x+1,box.y+1,box.width,box.height),label);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 using System.Drawing;
 using System.IO;
@@ -21,11 +21,11 @@ class Setup : Form {
     Setup(){
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
         ClientSize=new Size(650,430);FormBorderStyle=FormBorderStyle.FixedDialog;
-        Text="PlayLink  •  Установка для Windows x64";MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+        Text="PPGO  •  Установка для Windows x64";MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         BackColor=Color.FromArgb(22,29,39);
-        Caption("PLAYLINK     /     GITHUB  RELEASES",28,23,400,24,10,accent,true);
+        Caption("PPGO     /     GITHUB  RELEASES",28,23,400,24,10,accent,true);
         Caption("Кооператив для People Playground",26,52,615,46,22,Color.White,true);
-        Caption("Игра 1.28.81     •     BepInEx 5.4.23.6     •     turvev77/PlayLink",29,106,600,28,10,Color.LightGray);
+        Caption("Игра 1.28.81     •     BepInEx 5.4.23.6     •     turvev77/PPGO",29,106,600,28,10,Color.LightGray);
         Caption("Папка игры в Steam",29,158,590,26,10,Color.White,true);
         folder=new TextBox{Location=new Point(32,192),Width=475,Font=new Font("Segoe UI",11),Text=Package.Find()};
         Controls.Add(folder);
@@ -33,13 +33,13 @@ class Setup : Form {
             using(var f=new FolderBrowserDialog{Description="Выберите папку с People Playground.exe",ShowNewFolderButton=false,SelectedPath=folder.Text})
                 if(f.ShowDialog(this)==DialogResult.OK)folder.Text=f.SelectedPath;
         });
-        msg=Caption("Закройте игру. Установщик скачает PlayLink.dll из последнего релиза turvev77/PlayLink и сверит SHA-256. DLL работает с правами пользователя.",29,246,592,95,11,Color.LightGray);
+        msg=Caption("Закройте игру. Установщик скачает PPGO.dll из последнего релиза turvev77/PPGO и сверит SHA-256. DLL работает с правами пользователя.",29,246,592,95,11,Color.LightGray);
         install=Make("Установить / обновить",387,360,233,true,delegate{Run(false);});
         remove=Make("Удалить только мод",30,360,205,false,delegate{Run(true);});
         FormClosing+=(s,e)=>{if(!folder.Enabled)e.Cancel=true;};
     }
     async void Run(bool uninstall){
-        if(uninstall && MessageBox.Show(this,"Удалить PlayLink.dll? Загрузчик BepInEx останется в папке игры.","Удаление мода",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(uninstall && MessageBox.Show(this,"Удалить PPGO.dll? Загрузчик BepInEx останется в папке игры.","Удаление мода",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
         string path=folder.Text.Trim().Trim('"');
         install.Enabled=remove.Enabled=browse.Enabled=folder.Enabled=false;
         msg.ForeColor=Color.LightGray;msg.Text="Проверяю папку и релиз GitHub…";
@@ -51,6 +51,7 @@ class Setup : Form {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Setup());
     }
 }
+
 
 
 

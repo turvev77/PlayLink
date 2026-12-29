@@ -7,8 +7,8 @@ using Steamworks;
 using BepInEx;
 using HarmonyLib;
 
-namespace PlayLink {
-[BepInPlugin("playlink.ppg.coop","PlayLink","0.1.16")]
+namespace PPGO {
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.17")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -38,7 +38,7 @@ public sealed partial class Link : BaseUnityPlugin {
     string Match { get {return GameInfo.Version+"@"+MapLoaderBehaviour.CurrentMap.UniqueIdentity+"@"+MapLoaderBehaviour.CurrentMap.name;} }
     void Awake(){
         self=this;
-        hooks=new Harmony("playlink.ppg.coop");
+        hooks=new Harmony("ppgo.ppg.coop");
         try {
             Patch(typeof(CatalogBehaviour),"Spawn","OnSpawn",new[]{typeof(SpawnableAsset),typeof(bool)});
             Patch(typeof(CatalogBehaviour),"Spawn","OnBlueprint",new[]{typeof(Contraption),typeof(bool)});
@@ -52,7 +52,7 @@ public sealed partial class Link : BaseUnityPlugin {
             PatchVanilla();PatchEffects();PatchDevices();
             PatchChatKeys();
 
-            Logger.LogInfo("PlayLink ready. Multiplayer / game "+GameInfo.Version);
+            Logger.LogInfo("PPGO ready. Multiplayer / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
     }
     void Patch(Type t,string method,string prefix,Type[] args){
@@ -222,7 +222,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PlayLink 0.1.16 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.17 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -342,3 +342,4 @@ public sealed partial class Link : BaseUnityPlugin {
     }
 }
 }
+

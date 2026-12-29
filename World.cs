@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     class Part {
         public byte[] marks;
@@ -313,3 +313,4 @@ public sealed partial class Link {
     }
 }
 }
+

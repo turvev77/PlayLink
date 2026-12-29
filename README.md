@@ -1,29 +1,29 @@
-# PlayLink 0.1.16 alpha • People Playground 1.28.81
+# PPGO 0.1.17 alpha • People Playground 1.28.81
 
 Закрытый кооператив через Steam для Windows x64. Один хост и до трёх гостей. Самостоятельная реализация по мотивам PPGT. Для первого сеанса используйте пустую карту Default и друга, которому доверяете. Сохраните важные постройки заранее.
 
 ## Установка и обновление
 
-Закройте игру и запустите [PlayLink-Online.exe](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe) на каждом ПК. Для ручной установки используйте DLL из архива.
+Закройте игру и запустите [PPGO-Online.exe](../../releases/latest/download/PPGO-Online.exe) на каждом ПК. Для ручной установки используйте DLL из архива.
 
 ## Ручная установка на обоих ПК
 
 1. Закройте игру. Откройте Steam → People Playground → Управление → Просмотреть локальные файлы.
 2. Если BepInEx 5 ещё не установлен, скачайте [BepInEx_win_x64_5.4.23.6.zip](https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.6/BepInEx_win_x64_5.4.23.6.zip) из [официального релиза](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6). Распакуйте рядом с `People Playground.exe`. В этой папке должны появиться `winhttp.dll`, `doorstop_config.ini` и папка `BepInEx`. Если уже стоит другой загрузчик или одноимённые файлы, не заменяйте их без резервной копии.
-3. Скопируйте из комплекта только `PlayLink.dll` в `BepInEx\plugins\`. При необходимости создайте папку plugins. В стандартную папку Mods ничего помещать не нужно.
-4. Запустите игру из Steam, выберите multiplayer под play. Для отключения закройте игру и уберите PlayLink.dll из plugins. Сам BepInEx останется установленным.
+3. Если переходите со старой версии, перенесите её DLL из plugins в резервную папку. Скопируйте из комплекта только `PPGO.dll` в `BepInEx\plugins\`. При необходимости создайте папку plugins. В стандартную папку Mods ничего помещать не нужно.
+4. Запустите игру из Steam, выберите multiplayer под play. Для отключения закройте игру и уберите PPGO.dll из plugins. Сам BepInEx останется установленным.
 
 BepInEx — сторонний загрузчик. DLL выполняются с правами вашего пользователя. Проверяйте источники, не устанавливайте неизвестные дополнения. Этот архив не содержит файлов игры, загрузчика или кода старого PPGT.
 
 ## Начать сеанс
 
-1. Установите 0.1.16 на оба ПК. Хост выбирает multiplayer → host game и карту. На открытой карте раздел multiplayer доступен через Esc.
+1. Установите 0.1.17 на оба ПК. Хост выбирает multiplayer → host game и карту. На открытой карте раздел multiplayer доступен через Esc.
 2. Хост открывает multiplayer → invite friends. Гость принимает приглашение Steam или выбирает multiplayer → join game и комнату друга.
 3. Чтобы изменить права гостя, хост нажимает на его имя в меню multiplayer. Для возврата нажмите back или Esc.
 
 ## Диагностика
 
-Откройте Esc → multiplayer → diagnostics. Журнал находится в BepInEx/PlayLink.log.
+Откройте Esc → multiplayer → diagnostics. Журнал находится в BepInEx/PPGO.log.
 
 ## Управление
 
@@ -68,6 +68,8 @@ BepInEx — сторонний загрузчик. DLL выполняются с
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /out:tests.exe tests.cs Wire.cs
 .\tests.exe
 ```
+
+
 
 
 

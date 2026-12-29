@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     float nextDetails,nextWires;
     uint serialDetails;
@@ -139,3 +139,4 @@ public sealed partial class Link {
     }
 }
 }
+

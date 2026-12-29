@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using UnityEngine;
-namespace PlayLink {
+namespace PPGO {
 public sealed partial class Link {
     void PatchEffects(){
         EffectHook(typeof(EMPBehaviour),"Activate","EmpFlash");
@@ -162,3 +162,4 @@ public sealed partial class Link {
     }
 }
 }
+
