@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.20")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.21")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -224,7 +224,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.20 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.21 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

@@ -48,7 +48,13 @@ public sealed partial class Link {
     static IEnumerable<CodeInstruction> VisualCalls(IEnumerable<CodeInstruction> code,MethodBase __originalMethod){
         foreach(var ins in code){
             var method=ins.operand as MethodInfo;
-            if(__originalMethod.DeclaringType==typeof(FirearmBehaviour)){
+            if(__originalMethod.DeclaringType==typeof(EnergyVesselLightningBehaviour)){
+                // Native lightning owns its sparks. The guest must not also deal damage.
+                if(method!=null && method.DeclaringType==typeof(ExplosionCreator) && method.Name=="Explode"){
+                    yield return new CodeInstruction(OpCodes.Ldarg_0);
+                    ins.operand=AccessTools.Method(typeof(Link),"LightningImpact");
+                }
+            }else if(__originalMethod.DeclaringType==typeof(FirearmBehaviour)){
                 if(method!=null && method.DeclaringType==typeof(ParticleSystem) && method.Name=="Emit" &&
                     method.GetParameters().Length==2 && method.GetParameters()[0].ParameterType==typeof(ParticleSystem.EmitParams)){
                     yield return new CodeInstruction(OpCodes.Ldarg_0);

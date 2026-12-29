@@ -6,6 +6,7 @@ public sealed partial class Link {
     void PatchEffects(){
         EffectHook(typeof(EMPBehaviour),"Activate","EmpFlash");
         EffectHook(typeof(BalloonBehaviour),"Pop","PopBalloon");
+        EffectHook(typeof(SeismicChargeExplosionBehaviour),"Awake","SeismicFlash");
         PatchVisuals();
         foreach(var method in new[]{"Decal","Clear"})
             hooks.Patch(HarmonyLib.AccessTools.Method(typeof(DecalControllerBehaviour),method),null,new HarmonyLib.HarmonyMethod(typeof(Link),"MarkChanged"));
@@ -82,6 +83,7 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
+        if(kind==18){PlaySeismic(pos);return;}
         if(kind==16){PlayPool(index,pos,end,size);return;}
         if(kind==17){PlaceHole(id,index,pos,end,size);return;}
         if(kind==15){

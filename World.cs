@@ -98,7 +98,7 @@ public sealed partial class Link {
     void ClearWorld(){
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
-        ClearFlights();ClearStreams();
+        ClearFlights();ClearStreams();ClearSeismic();
         usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
