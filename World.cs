@@ -76,7 +76,8 @@ public sealed partial class Link {
         var a=Allowed(name);
         if(!a || world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)return false;
         var obj=Make(a,pos,flip);
-        if(obj && !Track(obj,a.name,++serial)){CatalogBehaviour.SpawnedGameObjects.Remove(obj);Destroy(obj);return false;}return obj!=null;
+        if(obj && !Track(obj,a.name,++serial)){CatalogBehaviour.SpawnedGameObjects.Remove(obj);Destroy(obj);return false;}
+        if(obj && author!=null)RememberUndo(new ObjectCreationAction(obj));return obj!=null;
     }
     bool Track(GameObject obj,string name,int id){
         var bodies=obj.GetComponentsInChildren<Rigidbody2D>(true);
@@ -97,6 +98,7 @@ public sealed partial class Link {
         }
     }
     void ClearWorld(){
+        sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
@@ -386,7 +388,7 @@ public sealed partial class Link {
             int part=r.ReadByte();if(!world.TryGetValue(requested,out target) || part>=target.parts.Length)return;
             picked=target.parts[part];if(!picked.phys || !picked.phys.Selectable)return;
         }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){p.held.rotation+=a==Act.RotateL?15:-15;return;}
-        if(picked==null || !picked.rb || !picked.phys || peers.Any(q=>q!=p && q.held==picked.rb))return;
+        if(picked==null || !picked.rb || !picked.phys || (!(a==Act.Grab && !scene.Paused && picked.rb.bodyType==RigidbodyType2D.Dynamic) && peers.Any(q=>q!=p && q.held==picked.rb)))return;
         var body=picked.rb;
         switch(a){
             case Act.Grab:Release(p);if(body.GetComponentInChildren<Undraggable>())return;p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;

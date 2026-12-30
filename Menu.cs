@@ -147,6 +147,7 @@ public sealed partial class Link {
             PlayerRow(p,null);SeparateRoster();
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
+        Choice("share selection",ShareSelection);if(offered!=null)Choice("copy shared build",AcceptSelection);
         Choice("diagnostics",Diagnostics);
         Choice(host?"close game room":"disconnect",()=>{Stop();CloseNetwork();});
         BackRow();

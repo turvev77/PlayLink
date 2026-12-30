@@ -245,7 +245,7 @@ public sealed partial class Link {
             link=k==22?(LinkDeviceBehaviour)a.gameObject.AddComponent<ActivationLinkBehaviour>():a.gameObject.AddComponent<PhaseLinkBehaviour>();
             link.Other=second;link.LocalOffset=anchor;link.OtherLocalOffset=end;
             link.Invisible=ToolWheelBehaviour.Instance.ToolVisibility==(Visibility)1;
-            links[sender==null?key:link.GetInstanceID()]=link;return;
+            links[sender==null?key:link.GetInstanceID()]=link;if(sender!=null)RememberUndo(new ObjectCreationAction(link));return;
         }
         float len=Wire.Number(r,20000);bool collision=r.ReadBoolean();var visual=ReadPos(r);bool fixedWire=k==6 || k==19 || k==20;
         if(!a || (target!=0&&!b) || (a==b && k!=21) || len<0)return;
@@ -272,7 +272,7 @@ public sealed partial class Link {
         var c=prior?prior:BuildWire(k,a,b,anchor,end,len,collision);
         if(!c)return;
         if(c is FixedJointWireBehaviour)((FixedJointWireBehaviour)c).localRenderEndpoint=visual;
-        if(sender!=null){cables[c.GetInstanceID()]=c;return;}
+        if(sender!=null){cables[c.GetInstanceID()]=c;RememberUndo(new ObjectCreationAction(c));return;}
         cables[key]=c;
         float width=Wire.Number(r,1000);var color=new Color32(r.ReadByte(),r.ReadByte(),r.ReadByte(),r.ReadByte());
         c.Invisible=r.ReadBoolean();c.WireWidth=Mathf.Clamp(width,.001f,100);c.WireColor=color;

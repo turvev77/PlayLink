@@ -114,6 +114,7 @@ public sealed partial class Link {
         foreach(var p in peers){
             if(!p.held || !p.hand || !p.grip || !p.edit || Now-p.lastPointer>.65f){Release(p);continue;}
             var rb=p.held;
+            if(scene.Paused && peers.TakeWhile(other=>other!=p).Any(other=>other.held==rb)){Release(p);continue;}
             if(!scene.Paused && rb.bodyType==RigidbodyType2D.Dynamic){
                 p.hand.AddForce((p.pointer-p.hand.position)*(Time.deltaTime*60*1950*p.hand.mass));
                 continue;

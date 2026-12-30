@@ -57,7 +57,8 @@ public sealed partial class Link {
         }
     }
     float nextBlueprint;
-    void SendBuild(Contraption save,bool flip){
+    void SendBuild(Contraption save,bool flip){UploadLayout(save,flip,scene.MousePosition,true);}
+    void UploadLayout(Contraption save,bool flip,Vector2 pos,bool saved){
         if(!peers[0].spawn){Log("Хост отключил создание объектов");return;}
         if(peers[0].upload!=null){Log("Идёт передача постройки");return;}
         if(Now<nextBlueprint)return;
@@ -67,10 +68,9 @@ public sealed partial class Link {
             Log("Неподдерживаемое название предмета");return;
         }
         nextBlueprint=Now+2.1f;
-        string hash=Digest(CatalogBehaviour.Main.SelectedContraptionMetaData);
-        Vector2 pos=scene.MousePosition;
+        string hash=saved?Digest(CatalogBehaviour.Main.SelectedContraptionMetaData):"";
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
-            w.Write(hash);w.Write(FileLength(CatalogBehaviour.Main.SelectedContraptionMetaData));WritePos(w,pos);w.Write(flip);w.Write(states.Length);
+            w.Write(hash);w.Write(saved?FileLength(CatalogBehaviour.Main.SelectedContraptionMetaData):0);WritePos(w,pos);w.Write(flip);w.Write(states.Length);
             var ids=new Dictionary<Guid,Endpoint>();var edges=new List<Edge>();
             for(int i=0;i<states.Length;i++){
                 if(stream.Length>Wire.MaxBuildBytes || edges.Count>MaxCables+MaxLinks){Log("Превышен размер постройки");return;}
