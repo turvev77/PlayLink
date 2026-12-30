@@ -131,6 +131,7 @@ public sealed partial class Link {
     }
     void Sync(Peer p){Bulk(()=>SyncRecords(p));}
     void SyncRecords(Peer p){
+        if(count>500)p.loadingUntil=Now+120;
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
         p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();p.inventory=null;clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         SyncVisuals(p);
@@ -138,17 +139,23 @@ public sealed partial class Link {
                 var bytes=item.parts[i].marks;int slot=i;
                 if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
             }
-            foreach(var b in item.parts){b.statusDue=b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
+            foreach(var b in item.parts){b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
         SyncHoles(p,true);
+        // Keep the new peer's initial pose and properties ordered behind its creates.
+        // Leave the other peers' delta baselines and refresh timers intact.
+        PublishCables();
+        WriteFrames(p);
+        WriteDetails(p);
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
     float RefreshInterval(int id,int slot){
-        return 4.25f+((id*37+slot*17)&63)*.01f;
+        return 3.25f+((id*37+slot*17)&255)*.01f;
     }
-    void Frames(){
+    void Frames(){SendClockIfChanged();WriteFrames(null);}
+    void WriteFrames(Peer target){
         if(++frame==0)++frame;
-        SendClockIfChanged();chunks.Clear();
+        chunks.Clear();
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
             int lastId=0;
@@ -160,24 +167,28 @@ public sealed partial class Link {
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
                     bool vital=alive && (!b.previousAlive || Mathf.Abs(hp-b.lastHP)>.05f || (hp<=0)!=(b.lastHP<=0) ||
                         Mathf.Abs(temp-b.lastTemp)>.1f || Mathf.Abs(charge-b.lastCharge)>.02f || fire!=b.lastFire);
-                    bool status=alive && (vital || Now>=b.statusDue);
+                    bool status=alive && (target!=null || vital || Now>=b.statusDue);
                     bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
-                    if(still && b.resend>Now && !status)continue;
-                    if(!still){b.settling=true;b.resend=Now+.18f;}
-                    else if(b.settling){b.settling=false;b.resend=Now+.45f;}
-                    else b.resend=Now+RefreshInterval(item.id,i);
-                    b.previousAlive=alive;
+                    if(target==null){
+                        if(still && b.resend>Now && !status)continue;
+                        if(!still){b.settling=true;b.resend=Now+.18f;}
+                        else if(b.settling){b.settling=false;b.resend=Now+.45f;}
+                        else b.resend=Now+RefreshInterval(item.id,i);
+                        b.previousAlive=alive;
+                    }
                     if(stream.Length==0 || lastId!=item.id){w.Write((byte)255);w.Write(item.id);lastId=item.id;}
                     w.Write((byte)i);
                     w.Write((byte)((alive?1:0)|(status?2:0)|(fire?4:0)));
                     if(alive){
-                        b.pos=rb.position;b.angle=rb.rotation;
-                        Wire.Coord(w,b.pos.x);Wire.Coord(w,b.pos.y);
-                        w.Write((ushort)Mathf.RoundToInt(Mathf.Repeat(b.angle,360)*(65536f/360f)));
+                        if(target==null){b.pos=rb.position;b.angle=rb.rotation;}
+                        Wire.Coord(w,rb.position.x);Wire.Coord(w,rb.position.y);
+                        w.Write((ushort)Mathf.RoundToInt(Mathf.Repeat(rb.rotation,360)*(65536f/360f)));
                         if(status){
-                            b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
-                            b.statusDue=Now+(vital?.22f:b.recheckStatus?.48f:RefreshInterval(item.id,i));
-                            b.recheckStatus=vital;
+                            if(target==null){
+                                b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
+                                b.statusDue=Now+(vital?.22f:b.recheckStatus?.48f:RefreshInterval(item.id,i));
+                                b.recheckStatus=vital;
+                            }
                             w.Write(Safe(temp,1000000));w.Write(Safe(charge,1000000));w.Write(Safe(hp,1000000));
                         }
                     }
@@ -185,7 +196,12 @@ public sealed partial class Link {
                 }
             }
             if(stream.Length>0)Flush(stream);
-            for(int j=0;j<chunks.Count;j++)All(Op.Frame,outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);},true);
+            for(int j=0;j<chunks.Count;j++){
+                Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);};
+                if(target!=null)Send(target,Op.Frame,payload);
+                else All(Op.Frame,payload,true);
+            }
+            if(target!=null)return;
             for(int group=0;group<Wire.Groups(chunks.Count);group++){
                 var extra=Wire.Parity(Wire.Stripe(chunks,group));
                 All(Op.Frame,x=>{x.Write(frame);x.Write((byte)(chunks.Count+group));x.Write((byte)chunks.Count);x.Write(extra);},true);
@@ -231,7 +247,7 @@ public sealed partial class Link {
         if(op==Op.Cable){ReceiveCables(r);return;}
         if(op==Op.Detail){ReceiveDetails(r);return;}
         if(op==Op.Wounds){ReceiveWounds(r);return;}
-        if(op==Op.Reset){uint boundary=r.ReadUInt32();ClearWorld();lastApplied=boundary;return;}
+        if(op==Op.Reset){uint boundary=r.ReadUInt32();ClearWorld();lastApplied=boundary;peers[0].loadingUntil=Now+30;return;}
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){

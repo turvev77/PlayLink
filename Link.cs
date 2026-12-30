@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.5")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.6")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -18,6 +18,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public Build build,upload;
         public readonly MemoryStream batch=new MemoryStream();public float nextBuild,loadingUntil;
         public readonly Queue<byte[]> backlog=new Queue<byte[]>();
+        public int bulkFrame,bulkSent;
         public float retryAt,queueStart;public bool congested;
         public float rateAt,upRate,downRate;public long lastTx,lastRx;
         public long txBytes,rxBytes;public int drops,rtt,errors,previousErrors;
@@ -165,6 +166,15 @@ public sealed partial class Link : BaseUnityPlugin {
             if(!FlushBatch(p))return false;
         }
         if(!fast && p.backlog.Count>0 && op!=Op.Bye)return Enqueue(p,bytes);
+        // Pace large reliable scene transfers. Normal controls bypass this budget.
+        if(host && bulkDepth>0 && !fast && (op==Op.Batch || op==Op.Frame || op==Op.Detail || op==Op.Packed)){
+            if(p.bulkFrame!=Time.frameCount){p.bulkFrame=Time.frameCount;p.bulkSent=0;}
+            if(++p.bulkSent>32){
+                bool queued=Enqueue(p,bytes);
+                p.retryAt=Now;
+                return queued;
+            }
+        }
         int result=SteamPipe.Send(p.id,bytes,fast);
         if(result==1){p.sent++;p.txBytes+=bytes.Length;return true;}
         p.errors++;
@@ -189,7 +199,7 @@ public sealed partial class Link : BaseUnityPlugin {
         for(int i=0;i<24 && p.backlog.Count>0;i++){
             var bytes=p.backlog.Peek();
             if(SteamPipe.Send(p.id,bytes,false)!=1){p.retryAt=Now+.12f;p.errors++;return;}
-            p.backlog.Dequeue();p.sent++;p.txBytes+=bytes.Length;
+            p.backlog.Dequeue();p.queueStart=Now;p.sent++;p.txBytes+=bytes.Length;
         }
         if(p.backlog.Count==0)Trace("Steam queue drained");
         else p.queueStart=Now;
@@ -274,7 +284,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.5 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.6 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -293,6 +303,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
     }
     bool Shed(Peer p,byte op){
+        if(!host && op==(byte)Op.Frame && Now<p.loadingUntil)return false;
         if(p.packets<=(host?100:900) || (op!=(byte)Op.Cursor && op!=(byte)Op.Frame && op!=(byte)Op.Time))return false;
         if(++p.drops==1)Trace("burst: skipping transient updates");
         return true;
@@ -384,7 +395,7 @@ public sealed partial class Link : BaseUnityPlugin {
             }
             if(op==Op.Inventory){ReadInventory(p,r);return;}
             if(op==Op.Blueprint){ReadBuild(p,r);return;}
-            if(op==Op.Sync){if(Now>=p.nextSync)Sync(p);return;}
+            if(op==Op.Sync){if(p.backlog.Count==0 && Now>=p.nextSync)Sync(p);return;}
             if(++p.actions>64){p.drops++;return;}
             if(op==Op.Clear){RequestClear(p);return;}
             if(op==Op.Cable){if(p.edit)ReceiveCables(r,p);return;}

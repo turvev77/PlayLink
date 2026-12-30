@@ -225,7 +225,7 @@ public sealed partial class Link {
             }
         }
         var states=b.pieces.Select(x=>new ObjectState(x.name,new TransformPrototype(x.pos,x.rotation,new Vector3(x.size.x,x.size.y,1)),x.children)).ToArray();
-        var roots=ObjectStateConverter.Convert(states,b.pos,b.flip);
+        var roots=ConvertLayout(states,b);
         if(roots.Length!=states.Length)return "Игра не восстановила все детали";
         int skipped=0;
         foreach(var edge in b.edges){
@@ -249,6 +249,26 @@ public sealed partial class Link {
         }
         RegisterBuild(roots,b);
         return skipped==0?null:"Не удалось восстановить связей: "+skipped;
+    }
+    // Layout-only states contain no component references. Restore all cross-group
+    // connections afterwards, then register one undo action for the whole paste.
+    GameObject[] ConvertLayout(ObjectState[] states,Build b){
+        const int group=128;
+        if(states.Length<=group)return ObjectStateConverter.Convert(states,b.pos,b.flip);
+        var roots=new List<GameObject>(states.Length);
+        try{
+            for(int i=0;i<states.Length;i+=group){
+                var slice=new ObjectState[Math.Min(group,states.Length-i)];
+                Array.Copy(states,i,slice,0,slice.Length);
+                var part=ObjectStateConverter.Convert(slice,b.pos,b.flip);
+                roots.AddRange(part);
+                if(part.Length!=slice.Length || part.Any(x=>!x))throw new InvalidDataException("Incomplete native paste");
+            }
+            return roots.ToArray();
+        }catch{
+            foreach(var root in roots)if(root){CatalogBehaviour.SpawnedGameObjects.Remove(root);Destroy(root);}
+            throw;
+        }
     }
     void RegisterBuild(GameObject[] roots,Build plan){Bulk(()=>RegisterRecords(roots,plan));}
     void RegisterRecords(GameObject[] roots,Build plan){

@@ -18,7 +18,11 @@ public sealed partial class Link {
         PublishEffects();
         if(Now>=nextWires){nextWires=Now+.1f;PublishCables();}
         if(Now<nextDetails)return;
-        nextDetails=Now+sendLoad*(count>120?.34f:.19f);++serialDetails;
+        nextDetails=Now+sendLoad*(count>120?.34f:.19f);
+        WriteDetails(null);
+    }
+    void WriteDetails(Peer target){
+        if(++serialDetails==0)++serialDetails;
         using(var ms=new MemoryStream())
         using(var w=new BinaryWriter(ms)){
             foreach(var item in world.Values){
@@ -43,7 +47,11 @@ public sealed partial class Link {
                         w.Write(Safe(blood?blood.InternalBleedingIntensity:0,10000));
                         Unit(w,person?person.Consciousness:0);Unit(w,person?person.OxygenLevel:0);
                         Unit(w,person?person.PainLevel:0);Unit(w,person?person.ShockLevel:0);
-                        if(skin && skin.damagePoints!=null)PublishWounds(item.id,i,b,skin);
+                        if(target==null && skin && skin.damagePoints!=null)PublishWounds(item.id,i,b,skin);
+                    }
+                    if(target!=null){
+                        if(ms.Length>975){SendPacked(Op.Detail,serialDetails,ms,target);ms.SetLength(0);}
+                        continue;
                     }
                     int length=(int)ms.Position-start;
                     var record=ms.GetBuffer();
@@ -57,16 +65,20 @@ public sealed partial class Link {
                     if(ms.Length>975){SendDetails(ms);ms.SetLength(0);}
                 }
             }
-            if(ms.Length>0)SendDetails(ms);FlushWounds();
+            if(ms.Length>0)SendPacked(Op.Detail,serialDetails,ms,target);
+            if(target==null)FlushWounds();
         }
     }
     void SendDetails(MemoryStream ms){SendPacked(Op.Detail,serialDetails,ms);}
-    void SendPacked(Op kind,uint serial,MemoryStream ms){
+    void SendPacked(Op kind,uint serial,MemoryStream ms,Peer target=null){
         int n=(int)ms.Length;
         var packed=n>=200?Wire.Compress(ms.GetBuffer(),n):null;
-        if(packed!=null && packed.Length+12<n)
-            All(Op.Packed,w=>{w.Write((byte)kind);w.Write(serial);w.Write((ushort)n);w.Write(packed);},true);
-        else All(kind,w=>{w.Write(serial);w.Write(ms.GetBuffer(),0,n);},true);
+        Op op=kind;
+        Action<BinaryWriter> payload=w=>{w.Write(serial);w.Write(ms.GetBuffer(),0,n);};
+        if(packed!=null && packed.Length+12<n){
+            op=Op.Packed;payload=w=>{w.Write((byte)kind);w.Write(serial);w.Write((ushort)n);w.Write(packed);};
+        }
+        if(target!=null)Send(target,op,payload);else All(op,payload,true);
     }
     void ReceivePacked(BinaryReader r){
         Op kind=(Op)r.ReadByte();uint seq=r.ReadUInt32();
