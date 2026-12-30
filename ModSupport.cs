@@ -27,6 +27,8 @@ public sealed partial class Link {
         var registry=(Dictionary<string,SpawnableAsset>)namesField.GetValue(CatalogBehaviour.Main);
         var labels=new SortedSet<string>(StringComparer.Ordinal);
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            LoadLiquids();w.Write(liquids.Length);
+            foreach(var liquid in liquids)w.Write(Liquid.GetIdentity(liquid));
             foreach(var pair in registry.OrderBy(x=>x.Key,StringComparer.Ordinal)){
                 var a=pair.Value;if(!a)continue;
                 var owner=Owner(a);

@@ -16,6 +16,7 @@ public sealed partial class Link {
         public Vector2 pos;
         public float angle;
         public uint stamp,detail,wounds;
+        public WoundSet pendingSkin;
         public Vector2 blendOrigin;
         public float received,blendAngle,spacing,duration,lastMotion;
         public float networkTemp;

@@ -47,7 +47,15 @@ public sealed partial class Link {
                         w.Write(Safe(blood?blood.InternalBleedingIntensity:0,10000));
                         Unit(w,person?person.Consciousness:0);Unit(w,person?person.OxygenLevel:0);
                         Unit(w,person?person.PainLevel:0);Unit(w,person?person.ShockLevel:0);
-                        if(target==null && skin && skin.damagePoints!=null)PublishWounds(item.id,i,b,skin);
+                        WriteLife(w,l);
+                        if(skin && skin.damagePoints!=null)PublishWounds(item.id,i,b,skin,target);
+                    }
+                    if(ms.Length>1100){
+                        var tail=new byte[(int)ms.Length-start];
+                        Buffer.BlockCopy(ms.GetBuffer(),start,tail,0,tail.Length);
+                        ms.SetLength(start);
+                        if(start>0)SendPacked(Op.Detail,serialDetails,ms,target);
+                        ms.SetLength(0);w.Write(tail);start=0;
                     }
                     if(target!=null){
                         if(ms.Length>975){SendPacked(Op.Detail,serialDetails,ms,target);ms.SetLength(0);}
@@ -66,7 +74,7 @@ public sealed partial class Link {
                 }
             }
             if(ms.Length>0)SendPacked(Op.Detail,serialDetails,ms,target);
-            if(target==null)FlushWounds();
+            FlushWounds(target);
         }
     }
     void SendDetails(MemoryStream ms){SendPacked(Op.Detail,serialDetails,ms);}
@@ -119,6 +127,7 @@ public sealed partial class Link {
             float temp=Wire.Number(r,1000000),numb=r.ReadByte()/255f;int state=r.ReadByte();
             float rot=r.ReadByte()/255f,acid=r.ReadByte()/255f,bleed=Wire.Number(r),flow=Wire.Number(r),internalLoss=Wire.Number(r);
             float consciousness=r.ReadByte()/255f,oxygen=r.ReadByte()/255f,pain=r.ReadByte()/255f,shock=r.ReadByte()/255f;
+            ReadLife(r,b!=null?b.limb:null);
             if(b==null || !b.limb)continue;
             var l=b.limb;l.InternalTemperature=temp;l.Numbness=numb;l.Broken=(state&1)!=0;l.IsDismembered=(state&2)!=0;
             var skin=l.SkinMaterialHandler;if(skin){skin.RottenProgress=rot;skin.AcidProgress=acid;}
@@ -140,53 +149,69 @@ public sealed partial class Link {
     }
     static readonly System.Reflection.MethodInfo broken=HarmonyLib.AccessTools.Method(typeof(DamagableMachineryBehaviour),"SetAsBroken");
     readonly MemoryStream woundBatch=new MemoryStream();
-    void FlushWounds(){
-        if(woundBatch.Length==0)return;
-        SendPacked(Op.Wounds,serialDetails,woundBatch);woundBatch.SetLength(0);
+class WoundSet{
+        public uint serial;public int mask;
+        public Vector4[] points;public float[] times;
     }
-    void PublishWounds(int id,int i,Part b,SkinMaterialHandler skin){
-        int n=Math.Max(0,Math.Min(52,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length)));
-        if(n<=0 && !b.hadWounds)return;
-        bool clear=n<=0;b.hadWounds=!clear;
-        bool changed=b.lastPoints==null || b.lastPoints.Length!=n;
-        if(changed){b.lastPoints=new Vector4[n];b.lastTimes=new float[n];}
-        for(int j=0;j<n;j++){
-            float stamp=skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?skin.damagePointTimeStamps[j]:0;
-            if(b.lastPoints[j]!=skin.damagePoints[j] || b.lastTimes[j]!=stamp)changed=true;
-            b.lastPoints[j]=skin.damagePoints[j];b.lastTimes[j]=stamp;
-        }
-        if(!changed && Now<b.woundDue)return;
-        b.woundDue=Now+RefreshInterval(id,i);
-        if(woundBatch.Length+6+n*20>1100)FlushWounds();
-        if(clear){All(Op.Wounds,x=>{x.Write(serialDetails);x.Write(id);x.Write((byte)i);x.Write((byte)0);});return;}
-        using(var w=new BinaryWriter(woundBatch,System.Text.Encoding.UTF8,true)){
-            w.Write(id);w.Write((byte)i);w.Write((byte)Math.Max(n,0));
+    void FlushWounds(Peer target=null){
+        if(woundBatch.Length==0)return;
+        SendPacked(Op.Wounds,serialDetails,woundBatch,target);woundBatch.SetLength(0);
+    }
+    void PublishWounds(int id,int i,Part b,SkinMaterialHandler skin,Peer target){
+        int n=Math.Max(0,Math.Min(128,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length)));
+        if(n==0 && (target!=null || !b.hadWounds))return;
+        if(target==null){
+            b.hadWounds=n>0;
+            bool changed=b.lastPoints==null || b.lastPoints.Length!=n;
+            if(changed){b.lastPoints=new Vector4[n];b.lastTimes=new float[n];}
             for(int j=0;j<n;j++){
-                var v=skin.damagePoints[j];for(int k=0;k<4;k++)w.Write(Safe(v[k],1000000));
-                w.Write(skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?Safe(Time.time-skin.damagePointTimeStamps[j],1000000):0);
+                float stamp=skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?skin.damagePointTimeStamps[j]:0;
+                if(b.lastPoints[j]!=skin.damagePoints[j] || b.lastTimes[j]!=stamp)changed=true;
+                b.lastPoints[j]=skin.damagePoints[j];b.lastTimes[j]=stamp;
+            }
+            if(!changed && Now<b.woundDue)return;
+            b.woundDue=Now+(changed?.5f:RefreshInterval(id,i));
+        }
+        if(n==0){All(Op.Wounds,x=>{x.Write(serialDetails);x.Write(id);x.Write((byte)i);x.Write((byte)0);x.Write((byte)0);});return;}
+        for(int start=0;start<n;start+=52){
+            int end=Math.Min(n,start+52);
+            if(woundBatch.Length+7+(end-start)*20>1100)FlushWounds(target);
+            using(var w=new BinaryWriter(woundBatch,System.Text.Encoding.UTF8,true)){
+                w.Write(id);w.Write((byte)i);w.Write((byte)n);w.Write((byte)start);
+                for(int j=start;j<end;j++){
+                    var v=skin.damagePoints[j];for(int k=0;k<4;k++)w.Write(Safe(v[k],1000000));
+                    w.Write(skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?Safe(Time.time-skin.damagePointTimeStamps[j],1000000):0);
+                }
             }
         }
     }
     void ReceiveWounds(BinaryReader r){
         uint seq=r.ReadUInt32();
         while(r.BaseStream.Position<r.BaseStream.Length){
-            int id=r.ReadInt32(),i=r.ReadByte(),n=r.ReadByte();
-            long end=r.BaseStream.Position+n*20;
-            if(n>52 || end>r.BaseStream.Length)throw new InvalidDataException();
-            ApplyWound(r,seq,id,i,n);r.BaseStream.Position=end;
+            int id=r.ReadInt32(),i=r.ReadByte(),n=r.ReadByte(),start=r.ReadByte();
+            if(n>128 || start%52!=0 || (n==0?start!=0:start>=n))throw new InvalidDataException();
+            long end=r.BaseStream.Position+Math.Min(52,n-start)*20;
+            if(end>r.BaseStream.Length)throw new InvalidDataException();
+            ApplyWound(r,seq,id,i,n,start);r.BaseStream.Position=end;
         }
     }
-    void ApplyWound(BinaryReader r,uint seq,int id,int i,int n){
-        Item item;
-        if(!world.TryGetValue(id,out item)||i>=item.parts.Length||n>52)return;
+    void ApplyWound(BinaryReader r,uint seq,int id,int i,int n,int start){
+        Item item;if(!world.TryGetValue(id,out item)||i>=item.parts.Length)return;
         var b=item.parts[i];if(!b.limb || !Wire.Newer(b.wounds,seq))return;
         var s=b.limb.SkinMaterialHandler;if(!s || s.damagePoints==null || n>s.damagePoints.Length)return;
-        b.wounds=seq;
-        for(int j=0;j<n;j++){
-            Vector4 v=Vector4.zero;for(int k=0;k<4;k++)v[k]=Wire.Number(r,1000000);
-            s.damagePoints[j]=v;float age=Wire.Number(r,1000000);
-            if(s.damagePointTimeStamps!=null && j<s.damagePointTimeStamps.Length)s.damagePointTimeStamps[j]=Time.time-age;
+        var pending=b.pendingSkin;
+        if(pending==null || Wire.Newer(pending.serial,seq))
+            b.pendingSkin=pending=new WoundSet{serial=seq,points=new Vector4[n],times=new float[n]};
+        if(pending.serial!=seq || pending.points.Length!=n)return;
+        for(int j=start;j<Math.Min(start+52,n);j++){
+            Vector4 v=Vector4.zero;for(int k=0;k<4;k++)v[k]=Stat(r);
+            pending.points[j]=v;pending.times[j]=Time.time-Stat(r);
         }
+        pending.mask|=1<<(start/52);
+        if(n>0 && pending.mask!=(1<<((n+51)/52))-1)return;
+        b.wounds=seq;b.pendingSkin=null;
+        Array.Copy(pending.points,s.damagePoints,n);
+        if(s.damagePointTimeStamps!=null)Array.Copy(pending.times,s.damagePointTimeStamps,Math.Min(n,s.damagePointTimeStamps.Length));
         s.currentDamagePointCount=n;s.Sync();
     }
 }

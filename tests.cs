@@ -28,12 +28,21 @@ class ProtocolTests {
         Check(Wire.BlendSeconds(.05f,40)>Wire.BlendSeconds(.05f,0));
         Check(Wire.BlendSeconds(10,500)<=.18f);
         for(int i=1;i<=128;i++)Check(Wire.IdleSeconds(i,0)>=24 && Wire.IdleSeconds(i,0)<40);
+        foreach(int points in new[]{1,52,53,104,105,127,128}){
+            int delivered=0;
+            for(int start=0;start<points;start+=52){
+                int n=Math.Min(52,points-start);
+                var part=Wire.Pack(Op.Wounds,7,w=>{w.Write(11u);w.Write(4);w.Write((byte)2);w.Write((byte)points);w.Write((byte)start);w.Write(new byte[n*20]);});
+                Check(part.Length<=Wire.MaxPacket);delivered+=n;
+            }
+            Check(delivered==points);
+        }
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
         foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=22;
+            packet[2]=23;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
