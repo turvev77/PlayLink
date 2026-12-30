@@ -17,11 +17,11 @@ public sealed partial class Link {
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.4.3 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.4.4 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
-        Map map=MapRegistry.GetAllMaps().FirstOrDefault(m=>m && m.UniqueIdentity==id);
+        Map map=FindMap(id);
         if(!map || map==MapLoaderBehaviour.CurrentMap){
             Trace("map unavailable "+Wire.Clean(id));Remove(p,"Карта хоста недоступна на этом ПК");return;
         }

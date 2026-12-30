@@ -90,7 +90,7 @@ public sealed partial class Link {
             room=done.Result;var l=room.Value;
             if(creating){
                 if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("ppgo",Wire.LobbyVersion) ||
-                    !l.SetData("map",MapLoaderBehaviour.CurrentMap.UniqueIdentity) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
+                    !PublishMods(l) || !l.SetData("map",MapKey(MapLoaderBehaviour.CurrentMap)) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
                 l.SetJoinable(true);host=true;
@@ -99,8 +99,9 @@ public sealed partial class Link {
             }else{
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.4.3");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.4.4");LeaveRoom();return;
                 }
+                if(!CheckMods(l)){LeaveRoom();tab=0;return;}
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
                     startingScene=true;loadStart=Now;status="Загрузка карты…";
@@ -114,7 +115,7 @@ public sealed partial class Link {
             if(Global.main && CatalogBehaviour.Main && MapLoaderBehaviour.CurrentMap){
                 startingScene=false;Add(lobby.Owner);
             }else if(loadStart>=0 && MapRegistry.GetAllMaps().Any()){
-                var map=MapRegistry.GetAllMaps().FirstOrDefault(x=>x && x.UniqueIdentity==lobby.GetData("map"));
+                var map=FindMap(lobby.GetData("map"));
                 if(!map){LeaveRoom();status="Карта недоступна";return;}
                 MapLoaderBehaviour.CurrentMap=map;SceneManager.LoadSceneAsync("Main");loadStart=-Now;
             }

@@ -8,9 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.3")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.4")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
+        public float modWindow;public int modCount;
         public readonly List<IUndoableAction> undo=new List<IUndoableAction>();public float previewDue,nextShare;public List<int> share;public int shareTotal;
         public Vector2 viewCenter,viewHalf;
         public float viewExpires,meanPing,jitter,warningUntil;
@@ -43,7 +44,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
     static long Token(){return BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;}
-    string Match { get {return GameInfo.Version+"@"+MapLoaderBehaviour.CurrentMap.UniqueIdentity+"@"+MapLoaderBehaviour.CurrentMap.name;} }
+    string Match { get {return GameInfo.Version+"@"+MapKey(MapLoaderBehaviour.CurrentMap);} }
     void Awake(){
         self=this;
         hooks=new Harmony("ppgo.ppg.coop");
@@ -295,7 +296,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.3 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.4 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -337,7 +338,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 p.nextSync=Now+1;
                 status=version!=GameInfo.Version.ToString()?"Версии игры различаются":"Гость переходит на вашу карту…";
                 Trace("map offer "+Match+" guest="+Wire.Clean(map,200));
-                Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapLoaderBehaviour.CurrentMap.UniqueIdentity);});
+                Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapKey(MapLoaderBehaviour.CurrentMap));});
                 return;
             }
             string localMods;
@@ -399,6 +400,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 return;
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;
             case Op.Pong:SamplePing(p,Now-r.ReadSingle());return;
+            case Op.ModEvent:ReadModMessage(p,r);return;
             case Op.Preview:ReadPreview(p,r);return;
             case Op.Share:ReadSelection(p,r);return;
             case Op.View:if(host)ReadView(p,r);return;

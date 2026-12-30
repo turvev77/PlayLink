@@ -118,6 +118,8 @@ public sealed partial class Link {
         }
         if(tab==1){RoomsList();return;}
         if(!Active){
+            if(tab==4){RequiredMods();return;}
+            if(conflicts.Count>0)Choice("required mods",()=>Go(4));
             Choice("host game",()=>{
                 if(inPause){CreateRoom();BuildPage();}
                 else{CloseNetwork();play.onClick.Invoke();pickingMap=true;}

@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch, ModMismatch, View, Undo, Preview, Share }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch, ModMismatch, View, Undo, Preview, Share, ModEvent }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=25;
+    internal const byte Version=26;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -74,7 +74,7 @@ internal static class Wire {
     // Guest edits refer to the scene visible when the guest issued them.
     internal static bool SceneCommand(Op op){
         switch(op){
-            case Op.Undo:case Op.Preview:case Op.Share:case Op.Clear:case Op.Spawn:case Op.Blueprint:case Op.Cable:
+            case Op.Undo:case Op.ModEvent:case Op.Preview:case Op.Share:case Op.Clear:case Op.Spawn:case Op.Blueprint:case Op.Cable:
             case Op.Action:case Op.Inventory:case Op.Sync:case Op.Cursor:case Op.Clock:return true;
             default:return false;
         }
@@ -82,7 +82,7 @@ internal static class Wire {
     internal static bool ObsoleteAfterClear(Op op,bool host){
         if(!host)return SceneCommand(op);
         switch(op){
-            case Op.Preview:case Op.Share:case Op.Create:case Op.Remove:case Op.Batch:case Op.Cable:case Op.Mark:
+            case Op.ModEvent:case Op.Preview:case Op.Share:case Op.Create:case Op.Remove:case Op.Batch:case Op.Cable:case Op.Mark:
             case Op.Blueprint:case Op.Holes:case Op.Frame:case Op.Packed:case Op.Detail:
             case Op.Wounds:case Op.Device:case Op.Flight:case Op.Stream:case Op.Audio:
             case Op.Burst:case Op.Effect:case Op.Extra:case Op.Clear:return true;
@@ -101,7 +101,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Share) throw new InvalidDataException();
+        if(op>Op.ModEvent) throw new InvalidDataException();
         return op;
     }
     // Signed 24-bit world coordinates at 1/512 of a game unit.
