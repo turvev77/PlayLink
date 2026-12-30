@@ -54,7 +54,6 @@ public sealed partial class Link {
     GameObject Make(SpawnableAsset a,Vector2 pos,bool flip){
         // 1.28.81 PerformInstantiation reads SelectedItem.Prefab even for remote requests.
         var obj=UnityEngine.Object.Instantiate(a.Prefab,(Vector3)pos,Quaternion.identity);
-        Trace("instantiate "+a.name+" prefab="+a.Prefab.name+" bodies="+obj.GetComponentsInChildren<Rigidbody2D>(true).Length);
         if(!obj)return null;
         if(flip){var s=obj.transform.localScale;s.x*=-1;obj.transform.localScale=s;}
         obj.AddComponent<DeregisterBehaviour>();
@@ -99,6 +98,7 @@ public sealed partial class Link {
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
+        foreach(var peer in peers)peer.upload=null;
         usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
@@ -106,7 +106,8 @@ public sealed partial class Link {
         public int id;public string name;public Vector2 pos,size;public float angle;
     }
     List<SpawnRecord> incoming;
-    void Scan(){
+    void Scan(){Bulk(ScanRecords);}
+    void ScanRecords(){
         foreach(var item in world.Values.ToArray())if(!item.root){
             All(Op.Remove,w=>w.Write(item.id));Forget(item);
         }
@@ -128,7 +129,8 @@ public sealed partial class Link {
         if(!Valid(pos))return;
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
-    void Sync(Peer p){
+    void Sync(Peer p){Bulk(()=>SyncRecords(p));}
+    void SyncRecords(Peer p){
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
         p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();p.inventory=null;clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         SyncVisuals(p);
@@ -202,6 +204,7 @@ public sealed partial class Link {
         if(!Track(obj,a.name,record.id))Destroy(obj);
     }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Batch){ReadBatch(r);return;}
         if(op==Op.Packed){ReceivePacked(r);return;}
         if(op==Op.Holes){ReadHoles(r);return;}
         if(op==Op.Stream){ReadStream(r);return;}
@@ -210,10 +213,13 @@ public sealed partial class Link {
         if(op==Op.Audio){ReadSound(r);return;}
         if(op==Op.Mark){ReadMark(r);return;}
         if(op==Op.Blueprint){
-            if(r.ReadBoolean())incoming=new List<SpawnRecord>();
+            byte stage=r.ReadByte();
+            if(stage==2){peers[0].loadingUntil=Now+120;return;}
+            if(stage==1)incoming=new List<SpawnRecord>();
             else if(incoming!=null){
                 var records=incoming;incoming=null;
                 foreach(var record in records)CreateReplica(record);
+                peers[0].seen=Now;peers[0].loadingUntil=0;
             }
             return;
         }

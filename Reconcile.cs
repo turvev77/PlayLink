@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using UnityEngine;
 namespace PPGO {
 public sealed partial class Link {
-    const int MaxCables=1536,MaxLinks=512;
+    const int MaxCables=8192,MaxLinks=2048;
     struct BodyAddress {public int id,slot;}
     readonly Dictionary<Rigidbody2D,BodyAddress> addresses=new Dictionary<Rigidbody2D,BodyAddress>();
     void RememberBodies(Item item){

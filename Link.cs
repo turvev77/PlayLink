@@ -8,14 +8,15 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.4")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.5")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
         public string name;
         public long key,challenge,lastHole;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
-        public Build build;public float nextBuild;
+        public Build build,upload;
+        public readonly MemoryStream batch=new MemoryStream();public float nextBuild,loadingUntil;
         public readonly Queue<byte[]> backlog=new Queue<byte[]>();
         public float retryAt,queueStart;public bool congested;
         public float rateAt,upRate,downRate;public long lastTx,lastRx;
@@ -128,9 +129,41 @@ public sealed partial class Link : BaseUnityPlugin {
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
         chatHistory.Clear();CloseChat();drag=false;
     }
+    int bulkDepth;
+    static bool BulkOp(Op op){
+        return op==Op.Create || op==Op.Cable || op==Op.Remove || op==Op.Mark;
+    }
+    void Bulk(Action publish){
+        bulkDepth++;
+        try{publish();}
+        finally{if(--bulkDepth==0)foreach(var p in peers)FlushBatch(p);}
+    }
+    bool FlushBatch(Peer p){
+        if(p.batch.Length==0)return true;
+        var data=p.batch.ToArray();p.batch.SetLength(0);
+        if(Send(p,Op.Batch,w=>w.Write(data)))return true;
+        p.sentWires.Clear();return false;
+    }
+    void ReadBatch(BinaryReader r){
+        while(r.BaseStream.Position<r.BaseStream.Length){
+            var kind=(Op)r.ReadByte();
+            if(!BulkOp(kind))throw new InvalidDataException();
+            var data=Wire.ReadRecord(r);
+            using(var part=new BinaryReader(new MemoryStream(data)))Replica(kind,part);
+        }
+    }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
         if(fast && (Now<p.resume || p.backlog.Count>0))return false;
         var bytes=Wire.Pack(op,op==Op.Hello?0:p.key,payload);
+        if(bulkDepth>0 && op!=Op.Batch){
+            if(!fast && BulkOp(op) && bytes.Length<=Wire.MaxPacket-7){
+                int size=bytes.Length-12;
+                if(p.batch.Length+size+3>Wire.MaxPacket-12 && !FlushBatch(p))return false;
+                p.batch.WriteByte((byte)op);p.batch.WriteByte((byte)size);p.batch.WriteByte((byte)(size>>8));
+                p.batch.Write(bytes,12,size);return true;
+            }
+            if(!FlushBatch(p))return false;
+        }
         if(!fast && p.backlog.Count>0 && op!=Op.Bye)return Enqueue(p,bytes);
         int result=SteamPipe.Send(p.id,bytes,fast);
         if(result==1){p.sent++;p.txBytes+=bytes.Length;return true;}
@@ -182,7 +215,14 @@ public sealed partial class Link : BaseUnityPlugin {
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
                 Stop();status="Карта или Steam недоступны";return;
             }
-            foreach(var queued in peers.ToArray())Drain(queued);
+            foreach(var queued in peers.ToArray()){
+                Drain(queued);
+                if(!peers.Contains(queued))continue;
+                if(Guest)PumpUpload(queued);
+                else if(queued.build!=null && Now>=queued.build.expires){
+                    queued.build=null;Send(queued,Op.Feedback,w=>w.Write("Время передачи истекло. Повторите вставку"));
+                }
+            }
             if(!Active)return;
             if(host && Now>=scanAt){scanAt=Now+(count>500?.19f:.09f);Scan();}
             foreach(var p in peers.ToArray()){
@@ -229,12 +269,12 @@ public sealed partial class Link : BaseUnityPlugin {
                     Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" queued="+p.backlog.Count+" repaired="+recoveredTicks+" skipped="+skippedTicks+" ping="+p.rtt+"ms bodies="+count+" upKiB="+p.upRate.ToString("F1")+" load="+p.loadFactor.ToString("F2")+" relay="+SteamNetworkingUtils.Status);
                     p.report=Now+10;
                 }
-                if(!host && p.ready && Now-p.seen>6 && Now>=p.nextSync){
+                if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>6 && Now>=p.nextSync){
                     p.nextSync=Now+5;Trace("no updates; requesting fresh snapshot");Send(p,Op.Sync);
                 }
-                if(Now-p.seen>(p.ready?40:120)){
+                if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.4 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.5 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -247,7 +287,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
-                if(Now>=tick){tick=Now+Mathf.Min(.16f,sendLoad*(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f));Frames();}
+                if(Now>=tick){tick=Now+Mathf.Min(count>2500?.45f:.16f,sendLoad*(count>4500?.34f:count>2500?.24f:count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f));Frames();}
                 PublishFlights();PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
@@ -300,6 +340,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 return;
             case Op.Bye:Remove(p,"Игрок отключился",false);return;
             case Op.Heart:
+                p.loadingUntil=0;
                 if(!host && r.BaseStream.Position<r.BaseStream.Length){
                     int objects=r.ReadInt32(),wireCount=r.ReadInt32();uint summary=r.ReadUInt32();
                     bool missing=objects!=world.Count || world.Values.Any(x=>!x.root);
@@ -349,7 +390,7 @@ public sealed partial class Link : BaseUnityPlugin {
             if(op==Op.Cable){if(p.edit)ReceiveCables(r,p);return;}
             if(op==Op.Spawn){
                 string asset=Wire.Str(r,160);bool flip=r.ReadBoolean();Vector2 pos=ReadPos(r);
-                string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов 1024":!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
+                string reply=!p.spawn?"Хост запретил создание":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов "+Wire.MaxObjects:!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
                 if(Now>=p.nextSpawn)p.nextSpawn=Now+0.16f;
                 Trace("spawn "+Wire.Clean(asset)+" result="+(reply??"ok"));if(reply!=null)Send(p,Op.Feedback,w=>w.Write(Wire.Clean(reply,140)));
             }else if(op==Op.Action)Apply(p,r);

@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
-    internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=19;
+    internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
+    internal const byte Version=20;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -83,7 +83,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Inventory) throw new InvalidDataException();
+        if(op>Op.Batch) throw new InvalidDataException();
         return op;
     }
     // Signed 24-bit world coordinates at 1/512 of a game unit.
@@ -104,8 +104,8 @@ internal static class Wire {
             return result.ToArray();
         }
     }
-    internal static byte[] Expand(BinaryReader r,int size){
-        if(size<=0 || size>MaxPacket)throw new InvalidDataException();
+    internal static byte[] Expand(BinaryReader r,int size,int limit=MaxPacket){
+        if(size<=0 || size>limit)throw new InvalidDataException();
         var result=new byte[size];
         using(var zip=new System.IO.Compression.DeflateStream(r.BaseStream,System.IO.Compression.CompressionMode.Decompress,true)){
             for(int i=0;i<size;){

@@ -14,10 +14,10 @@ class ProtocolTests {
     static void Main(){
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=18;
+            packet[2]=19;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
@@ -26,6 +26,12 @@ class ProtocolTests {
             Check(coord.Length==15 && Math.Abs(Wire.Coord(rd)-value)<=.0011);
         }
         Reject(()=>Wire.Coord(Reader(new byte[]{255,255,127})));
+        var big=new byte[Wire.MaxBuildBytes];
+        big[big.Length-1]=1;
+        var packedBuild=Wire.Compress(big,big.Length);
+        Check(Wire.Expand(Reader(packedBuild),big.Length,Wire.MaxBuildBytes).SequenceEqual(big));
+        Reject(()=>Wire.Expand(Reader(packedBuild),big.Length+1,Wire.MaxBuildBytes));
+        Reject(()=>Wire.Expand(Reader(packedBuild),big.Length));
         var source=Enumerable.Range(0,1100).Select(x=>(byte)(x%19)).ToArray();
         var zip=Wire.Compress(source,source.Length);
         Check(Wire.Expand(Reader(zip),1100).SequenceEqual(source));
@@ -34,7 +40,7 @@ class ProtocolTests {
         Reject(()=>Wire.Expand(Reader(zip),1101));
         Check(Wire.IdSummary(new[]{10,20,30})==Wire.IdSummary(new[]{30,10,20}));
         Check(Wire.IdSummary(new[]{10,20,30})!=Wire.IdSummary(new[]{10,20,31}));
-        for(int count=3;count<=64;count++){
+        for(int count=3;count<=216;count++){
             var items=Enumerable.Range(0,count).Select(j=>Enumerable.Repeat((byte)(j+1),17+j).ToArray()).ToArray();
             int stripes=Wire.Groups(count);
             var fec=Enumerable.Range(0,stripes).Select(j=>Wire.Parity(Wire.Stripe(items,j))).ToArray();

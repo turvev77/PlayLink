@@ -16,7 +16,7 @@ public sealed partial class Link {
     uint lastApplied;
     void CollectFrame(BinaryReader r){
         uint n=r.ReadUInt32();int j=r.ReadByte(),total=r.ReadByte();
-        if(total==0 || j>=total+Wire.Groups(total) || total>64 || !Wire.Newer(lastApplied,n))return;
+        if(total==0 || j>=total+Wire.Groups(total) || total>216 || !Wire.Newer(lastApplied,n))return;
         byte[][] slots;
         if(!pendingFrames.TryGetValue(n,out slots)){
             if(pendingFrames.Count>=4)DiscardFrame(pendingFrames.Keys.OrderBy(x=>unchecked(x-lastApplied)).First());

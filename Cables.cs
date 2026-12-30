@@ -190,7 +190,8 @@ public sealed partial class Link {
             }
         }
     }
-    void PublishCables(){
+    void PublishCables(){Bulk(PublishCableRecords);}
+    void PublishCableRecords(){
         foreach(var j in kinds.Keys.Where(x=>!x).ToArray())kinds.Remove(j);
         cables.Clear();
         foreach(var c in FindObjectsOfType<WireBehaviour>()){
