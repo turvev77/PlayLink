@@ -227,6 +227,12 @@ public sealed partial class Link {
         var states=b.pieces.Select(x=>new ObjectState(x.name,new TransformPrototype(x.pos,x.rotation,new Vector3(x.size.x,x.size.y,1)),x.children)).ToArray();
         var roots=ConvertLayout(states,b);
         if(roots.Length!=states.Length)return "Игра не восстановила все детали";
+        for(int i=0;i<roots.Length;i++){
+            if(!InitialiseMod(roots[i],Allowed(b.pieces[i].name,true))){
+                foreach(var root in roots)if(root){CatalogBehaviour.SpawnedGameObjects.Remove(root);Destroy(root);}
+                return "Ошибка мода при вставке постройки";
+            }
+        }
         int skipped=0;
         foreach(var edge in b.edges){
             var first=EndpointBody(roots,edge.from);var other=EndpointBody(roots,edge.to);

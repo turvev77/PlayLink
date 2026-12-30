@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.9")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;public uint sceneRevision,clearFrame;public int clearFlight;
@@ -246,7 +246,7 @@ public sealed partial class Link : BaseUnityPlugin {
                     p.nextHello=Now+2;
                     if(p.sent%5==0)Trace("waiting tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
                     if(host)Send(p,Op.Heart);
-                    else Send(p,Op.Hello,w=>{w.Write(p.challenge);w.Write(GameInfo.Version.ToString());w.Write(Match);});
+                    else SendGreeting(p);
                 }
             }
             for(int i=0;i<256;i++){
@@ -289,7 +289,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.9 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -320,7 +320,7 @@ public sealed partial class Link : BaseUnityPlugin {
         long key;var op=Wire.Header(r,out key);
         if(host && op==Op.Hello){
             if(Now<p.nextGreeting)return;p.nextGreeting=Now+1;
-            long c=r.ReadInt64();string version=Wire.Str(r,40);string map=Wire.Str(r,200);
+            long c=r.ReadInt64();string version=Wire.Str(r,40);string map=Wire.Str(r,200);string remoteCatalog=Wire.Str(r,64);
             if(p.ready && p.challenge==c){
                 if(p.backlog.Count==0 && Now>=p.nextSync){Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});Sync(p);}
                 return;
@@ -333,9 +333,24 @@ public sealed partial class Link : BaseUnityPlugin {
                 Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapLoaderBehaviour.CurrentMap.UniqueIdentity);});
                 return;
             }
+            string localMods;
+            if(ModCatalog(out localMods)!=remoteCatalog){
+                status="Разные моды · "+p.name;
+                Send(p,Op.ModMismatch,w=>{w.Write(c);w.Write(localMods);});
+                Trace("incompatible item catalogs: "+localMods);return;
+            }
             p.backlog.Clear();p.sceneRevision=0;p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
+        }
+        if(!host && !p.ready && op==Op.ModMismatch){
+            if(r.ReadInt64()==p.challenge){
+                string local;ModCatalog(out local);
+                var remote=Wire.Clean(Wire.Str(r,190),190);
+                Trace("item catalogs differ: host="+remote+" guest="+local);
+                Remove(p,"Разные моды. У хоста · "+remote);
+            }
+            return;
         }
         if(!host && !p.ready && op==Op.Notice){
             if(r.ReadInt64()!=p.challenge || pendingMap || loading!=null)return;

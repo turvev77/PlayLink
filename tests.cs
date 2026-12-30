@@ -25,10 +25,10 @@ class ProtocolTests {
         Check(Wire.Newer(uint.MaxValue,0));
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=20;
+            packet[2]=21;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){

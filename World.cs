@@ -53,7 +53,7 @@ public sealed partial class Link {
     static bool Valid(Vector2 pos){return Mathf.Abs(pos.x)<10000 && Mathf.Abs(pos.y)<10000;}
     GameObject Make(SpawnableAsset a,Vector2 pos,bool flip){
         // 1.28.81 PerformInstantiation reads SelectedItem.Prefab even for remote requests.
-        var obj=UnityEngine.Object.Instantiate(a.Prefab,(Vector3)pos,Quaternion.identity);
+        var obj=InstantiateLocal(a,pos,ref flip);
         if(!obj)return null;
         if(flip){var s=obj.transform.localScale;s.x*=-1;obj.transform.localScale=s;}
         obj.AddComponent<DeregisterBehaviour>();
@@ -61,14 +61,14 @@ public sealed partial class Link {
         obj.AddComponent<AudioSourceTimeScaleBehaviour>();
         obj.AddComponent<SerialiseInstructions>().OriginalSpawnableAsset=a;
         obj.name=a.name;
+        if(!InitialiseMod(obj,a)){if(obj)Destroy(obj);return null;}
         // Replicas belong to this session only. Never put them into the local spawn history.
         if(host)CatalogBehaviour.SpawnedGameObjects.Add(obj);
         return obj;
     }
     SpawnableAsset Allowed(string name,bool saved=false){
         var a=CatalogBehaviour.Main.GetSpawnable(name);
-        return a && (a.VisibleInCatalog || saved) && !a.IsLocked && a.Prefab && a.name.Length<=160 &&
-            CatalogBehaviour.Main.Catalog.Items.Contains(a)?a:null;
+        return a && (a.VisibleInCatalog || saved) && !a.IsLocked && a.Prefab && a.name.Length<=160?a:null;
     }
     bool Spawn(string name,Vector2 pos,bool flip){
         var a=Allowed(name);
@@ -105,7 +105,7 @@ public sealed partial class Link {
     }
     // Defer replica creation until the last reliable description arrives.
     sealed class SpawnRecord {
-        public int id;public string name;public Vector2 pos,size;public float angle;
+        public int id,bodyCount;public string name;public Vector2 pos,size;public float angle;
     }
     List<SpawnRecord> incoming;
     void Scan(){Bulk(ScanRecords);}
@@ -120,7 +120,7 @@ public sealed partial class Link {
             if(!o || tracked.Contains(o))continue;
             if(!batch){All(Op.Blueprint,w=>w.Write(true));batch=true;}
             var si=o.GetComponents<SerialiseInstructions>().LastOrDefault(x=>x.OriginalSpawnableAsset);
-            if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name,true))
+            if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name,true)==si.OriginalSpawnableAsset && InitialiseMod(o,si.OriginalSpawnableAsset))
                 Track(o,si.OriginalSpawnableAsset.name,++serial);
         }
         }finally{if(batch)All(Op.Blueprint,w=>w.Write(false));}
@@ -129,7 +129,7 @@ public sealed partial class Link {
         var t=item.root.transform;
         var pos=(Vector2)t.position;
         if(!Valid(pos))return;
-        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
+        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);w.Write((byte)item.parts.Length);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
     void Sync(Peer p){Bulk(()=>SyncRecords(p));}
     void SyncRecords(Peer p){
@@ -218,10 +218,13 @@ public sealed partial class Link {
             Forget(existing);
         }
         if(world.Count>=Wire.MaxObjects)return;
-        if(record.name.StartsWith("@",StringComparison.Ordinal)){CreateSecondary(record);return;}
         var a=Allowed(record.name,true);
+        if(!a && record.name.StartsWith("@",StringComparison.Ordinal)){CreateSecondary(record);return;}
         if(!a){status="Недоступно · "+record.name;Trace(status);Log(status);return;}
         var obj=Make(a,record.pos,false);if(!obj)return;
+        if(obj.GetComponentsInChildren<Rigidbody2D>(true).Length!=record.bodyCount){
+            Destroy(obj);Log("Различается физика предмета · "+Wire.Clean(record.name,60));return;
+        }
         Resize(obj.transform,record.size);
         obj.transform.rotation=Quaternion.Euler(0,0,record.angle);
         if(!Track(obj,a.name,record.id))Destroy(obj);
@@ -266,7 +269,7 @@ public sealed partial class Link {
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){
-            var record=new SpawnRecord{id=r.ReadInt32(),name=Wire.Str(r,160),pos=ReadPos(r),size=ReadPos(r),angle=Wire.Number(r,361)};
+            var record=new SpawnRecord{id=r.ReadInt32(),name=Wire.Str(r,160),bodyCount=r.ReadByte(),pos=ReadPos(r),size=ReadPos(r),angle=Wire.Number(r,361)};
             if(incoming==null)CreateReplica(record);
             else if(incoming.Count<Wire.MaxObjects)incoming.Add(record);
             return;
