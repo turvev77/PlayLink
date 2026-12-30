@@ -1,0 +1,142 @@
+name: Renumber releases · PPGO 0.3.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/renumber-032.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish PPGO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/feef9b6ba02a9f1196f73a1367a69e10cb0b0188" --jq .content | base64 --decode > PPGO-0.3.2-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/06f0187dac6e3781eaa8c4b36b29b4414799d1f2" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/77d92ec5f5d4733578812c7b5318cf1270eb3451" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.3.2-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo 'fa848a6532eb8a163e9eeca1789f32398ab1a5528aeaaca384728c6492239e50  PPGO-0.3.2-PPG-1.28.81.zip' | sha256sum -c -
+          echo 'a65b0b36a5480e4ce38012fbfbd43e08ef5e301b9629a4905348bb139b4d21c9  PPGO-Installer-source.zip' | sha256sum -c -
+          echo '9b964f70b7f7136f1875ba56c8c7b085d4a9d9007b89bf54f57de0372e25e76a  PPGO-Online.exe' | sha256sum -c -
+          echo '3eb2dc90bb1b951e38ee5e45fdeee38c118c3f9e23a386a290e8953aca4f05dd  PPGO.dll' | sha256sum -c -
+          echo '07f3979572d7463232ddcca34bda5c1d5eda68933b9e864154840d3656b508ee  setup.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import json, os, re, subprocess, hashlib, pathlib
+          repo = "repos/" + os.environ["GH_REPO"]
+          head = os.environ["GITHUB_SHA"]
+          versions = [["v0.1.10","v0.2.0",501499552,"275a34ae4f1803ba8599dd3d613029e4d17c0d06"],["v0.1.11","v0.2.1",501529105,"ad7f1ceb891e4a78d4f93420586f8742d5989c12"],["v0.1.12","v0.2.2",502172997,"d8ced18767a0ba33cabf91c002576479123a02ce"],["v0.1.13","v0.2.3",502180857,"9b35ed75ab852a8a74fe60a8a2e4a92e2d91d8bc"],["v0.1.14","v0.2.4",502203729,"82c5772f036d23dba7451e756ba3bef8e9a4b4a5"],["v0.1.15","v0.2.5",502276136,"b3b14b696f8a74b5309ba0d83a2b4bdbbe287b91"],["v0.1.16","v0.2.6",502309026,"7ab07f6da9ea242ecaac37f97959c1d6fc2f6c40"],["v0.1.17","v0.2.7",502552077,"e8eb28b811b1a23e533ee2e84f622905c1382f38"],["v0.1.18","v0.2.8",502607178,"d85828191a8ce57d33452adf0e86a41889222e11"],["v0.1.19","v0.2.9",502643300,"8fdb0549f724ff0aeb35c68fbeca8a7821fd1698"],["v0.1.20","v0.3.0",502655794,"c111b363d4e35e3723545c0d24f4243234c0c124"],["v0.1.21","v0.3.1",502833949,"22aa8cc974b9ccd65aeab9dcc45a47d6cbbdad4b"],["v0.1.22","v0.3.2",503616137,"8fb2df7b83d27ee8193592798dd728d45ab5cafd"]]
+          latest = 'v0.3.2'
+          old_files = {"PPGO-0.1.22-PPG-1.28.81.zip":"sha256:d009afb99d7f67594f075e1662aa653b307a628a1975512752be34b31c472ac3","PPGO-Installer-source.zip":"sha256:522cfb0f3ebff4c33a01977dcf3f9cf52c3c20798bcee8b4990e630be9e6e050","PPGO-Online.exe":"sha256:b4744fffc2c5f24fac9e84e279ad0b9229b0b5417f97ff4ca735539fe2ed0f5a","PPGO.dll":"sha256:3cd97b9470ea8ccb46fb19b37cb5a08aecce631fa7705b50f2d7addd3b493a0b"}
+          new_files = {"PPGO-0.3.2-PPG-1.28.81.zip":"sha256:fa848a6532eb8a163e9eeca1789f32398ab1a5528aeaaca384728c6492239e50","PPGO-Installer-source.zip":"sha256:a65b0b36a5480e4ce38012fbfbd43e08ef5e301b9629a4905348bb139b4d21c9","PPGO-Online.exe":"sha256:9b964f70b7f7136f1875ba56c8c7b085d4a9d9007b89bf54f57de0372e25e76a","PPGO.dll":"sha256:3eb2dc90bb1b951e38ee5e45fdeee38c118c3f9e23a386a290e8953aca4f05dd"}
+          def api(path, method="GET", **fields):
+              cmd = ["gh","api","-X",method,repo+"/"+path]
+              payload = None
+              if fields:
+                  cmd.extend(["--input","-"])
+                  payload = json.dumps(fields).encode()
+              out = subprocess.check_output(cmd,input=payload)
+              return json.loads(out) if out else None
+          def ren(s):
+              return re.sub(r'0\.1\.(1\d|2[0-2])(?!\d)',lambda m:'0.%d.%d'%(1+int(m[1])//10,int(m[1])%10),s)
+          def tag(name):
+              return "refs/tags/"+name
+          def tags():
+              return {x['ref']:x['object']['sha'] for x in api("git/matching-refs/tags/")}
+          def refs_add(name, sha):
+              ref = tag(name)
+              if ref not in refs:
+                  obj = api('git/refs','POST',ref=ref,sha=sha)
+                  refs[ref] = obj['object']['sha']
+              assert refs[ref] == sha, name
+          def assets(r):
+              return {a['name']:a for a in r['assets']}
+          def rename_asset(a, name):
+              changed=api('releases/assets/'+str(a['id']),'PATCH',name=name)
+              assert changed['name']==name and changed['digest']==a['digest']
+          def verify():
+              for name,digest in new_files.items():
+                  assert 'sha256:'+hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()==digest
+          verify()
+          assert api('git/ref/heads/main')['object']['sha']==head
+          refs=tags()
+          releases={r['id']:r for r in api('releases?per_page=100')}
+          original='04b694419aaff2ea9991a890b61ccc8583099e3f'
+          assert refs[tag('v0.1.3')]==original
+          assert refs[tag('v0.3.0')] in (original,versions[10][3])
+          for prev,nxt,rid,commit in versions:
+              assert refs[tag(prev)]==commit
+              r=releases[rid]
+              assert r['tag_name'] in (prev,nxt) and not r['immutable'] and not r['draft']
+              assert not any(x['tag_name']==nxt and x['id']!=rid for x in releases.values())
+              if nxt!='v0.3.0':
+                  assert refs.get(tag(nxt)) in (None,head if nxt==latest else commit)
+          # Keep both historical names for the original 0.1.3 commit before reusing v0.3.0.
+          refs_add('legacy/v0.3.0',original)
+          for prev,nxt,rid,commit in versions:
+              if nxt=='v0.3.0' and refs[tag(nxt)]==original:
+                  assert api('git/ref/tags/legacy/v0.3.0')['object']['sha']==original
+                  assert api('git/ref/tags/v0.3.0')['object']['sha']==original
+                  refs[tag(nxt)]=api('git/refs/tags/v0.3.0','PATCH',sha=commit,force=True)['object']['sha']
+              refs_add(nxt,head if nxt==latest else commit)
+          print('References ready',flush=True)
+          def update_bundle(rid,prev,nxt):
+              path='releases/'+str(rid)
+              files=assets(api(path))
+              # Upload and verify all replacements before switching download names.
+              for name,digest in new_files.items():
+                  tmp='stage-'+name
+                  if files.get(name,{}).get('digest')==digest:continue
+                  if tmp not in files:
+                      pathlib.Path(tmp).write_bytes(pathlib.Path(name).read_bytes())
+                      subprocess.run(['gh','release','upload',api(path)['tag_name'],tmp],check=True)
+                      files=assets(api(path))
+                  assert files[tmp]['digest']==digest
+              for name,digest in new_files.items():
+                  files=assets(api(path))
+                  if files.get(name,{}).get('digest')==digest:continue
+                  tmp=files['stage-'+name]
+                  assert tmp['digest']==digest
+                  oldname=name.replace(nxt[1:],prev[1:])
+                  backup='prior-'+oldname
+                  if oldname in files:
+                      assert files[oldname]['digest']==old_files[oldname]
+                      rename_asset(files[oldname],backup)
+                  try:
+                      rename_asset(tmp,name)
+                  except Exception:
+                      current=assets(api(path))
+                      if backup in current and oldname not in current:rename_asset(current[backup],oldname)
+                      raise
+              files=assets(api(path))
+              assert all(files[n]['digest']==d for n,d in new_files.items())
+              # The previous bundle remains archived in its original commit under dist/.
+              for name,digest in old_files.items():
+                  prior=files.get('prior-'+name)
+                  if prior and prior['digest']==digest:
+                      api('releases/assets/'+str(prior['id']),'DELETE')
+          for prev,nxt,rid,commit in versions:
+              path='releases/'+str(rid)
+              r=api(path)
+              if nxt==latest:
+                  update_bundle(rid,prev,nxt)
+              else:
+                  for a in r['assets']:
+                      if prev[1:] in a['name']:rename_asset(a,ren(a['name']))
+              body=ren(r['body']).strip()
+              if nxt!=latest and 'Архивная маркировка' not in body:
+                  body=body.replace('[Актуальный установщик', 'Архивная маркировка в исходной DLL и внутри ZIP сохранена.\n\n[Актуальный установщик')
+              result=api(path,'PATCH',tag_name=nxt,name=ren(r['name']),body=body,make_latest='true' if nxt==latest else 'false')
+              assert result['tag_name']==nxt and result['name']==ren(r['name'])
+              print(prev,'->',nxt,flush=True)
+          for r in releases.values():
+              if r['tag_name']=='v0.1.9' and ren(r['body'])!=r['body']:
+                  api('releases/'+str(r['id']),'PATCH',body=ren(r['body']))
+          assert api('releases/latest')['tag_name']==latest
+          PY
