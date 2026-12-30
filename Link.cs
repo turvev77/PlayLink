@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.2")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.3")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -19,7 +19,8 @@ public sealed partial class Link : BaseUnityPlugin {
         public readonly Queue<byte[]> backlog=new Queue<byte[]>();
         public float retryAt,queueStart;public bool congested;
         public float rateAt,upRate,downRate;public long lastTx,lastRx;
-        public long txBytes,rxBytes;public int drops,rtt,errors; public float report,resume; public int packets,actions,sent,received; public float nextError;
+        public long txBytes,rxBytes;public int drops,rtt,errors,previousErrors;
+        public float loadFactor=1f; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public PhysicalBehaviour usingBody;public float useUntil,nextClear;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
@@ -69,7 +70,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         return false;
     }
-    void OnDestroy(){if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);if(pointerIcon)Destroy(pointerIcon);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
+    void OnDestroy(){if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);if(pointerIcon)Destroy(pointerIcon);if(messageTick)Destroy(messageTick);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
     bool quitting;
     static bool SteamDestroy(SteamworksInitialiser __instance){
         if(!self || self.quitting)return true;
@@ -168,6 +169,7 @@ public sealed partial class Link : BaseUnityPlugin {
     void All(Op op,Action<BinaryWriter> payload=null,bool fast=false){
         foreach(var p in peers)if(p.ready)Send(p,op,payload,fast);
     }
+    float sendLoad=1f;
     void Update(){
         try{
             if(quitting)return;
@@ -209,14 +211,22 @@ public sealed partial class Link : BaseUnityPlugin {
                 catch(FormatException){Remove(p,"Неверный формат");}
                 if(loading!=null) return;
             }
+            sendLoad=1f;
             foreach(var p in peers.ToArray()){
                 if(Now>=p.rateAt+1){
                     float interval=p.rateAt==0?1:Now-p.rateAt;
                     p.upRate=(p.txBytes-p.lastTx)/(interval*1024);p.downRate=(p.rxBytes-p.lastRx)/(interval*1024);
+                    if(host && p.ready){
+                        bool saturated=p.errors>p.previousErrors || p.backlog.Count>0 || p.upRate>155;
+                        if(saturated)p.loadFactor=Mathf.Min(1.95f,p.loadFactor*1.22f);
+                        else if(p.upRate<125)p.loadFactor=Mathf.Max(1f,p.loadFactor-.12f);
+                        p.previousErrors=p.errors;
+                    }
                     p.rateAt=Now;p.lastTx=p.txBytes;p.lastRx=p.rxBytes;
                 }
+                if(host && p.ready)sendLoad=Mathf.Max(sendLoad,p.loadFactor);
                 if(Now>=p.report){
-                    Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" queued="+p.backlog.Count+" repaired="+recoveredTicks+" skipped="+skippedTicks+" ping="+p.rtt+"ms bodies="+count+" relay="+SteamNetworkingUtils.Status);
+                    Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" queued="+p.backlog.Count+" repaired="+recoveredTicks+" skipped="+skippedTicks+" ping="+p.rtt+"ms bodies="+count+" upKiB="+p.upRate.ToString("F1")+" load="+p.loadFactor.ToString("F2")+" relay="+SteamNetworkingUtils.Status);
                     p.report=Now+10;
                 }
                 if(!host && p.ready && Now-p.seen>6 && Now>=p.nextSync){
@@ -224,7 +234,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.2 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.3 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -237,7 +247,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
-                if(Now>=tick){tick=Now+(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f);Frames();}
+                if(Now>=tick){tick=Now+Mathf.Min(.16f,sendLoad*(count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f));Frames();}
                 PublishFlights();PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}

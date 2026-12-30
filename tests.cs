@@ -14,12 +14,24 @@ class ProtocolTests {
     static void Main(){
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=16;
+            packet[2]=17;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
+        foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
+            var coord=Wire.Pack(Op.Frame,1,w=>Wire.Coord(w,value));
+            var rd=Reader(coord);Wire.Header(rd,out key);
+            Check(coord.Length==15 && Math.Abs(Wire.Coord(rd)-value)<=.0011);
+        }
+        Reject(()=>Wire.Coord(Reader(new byte[]{255,255,127})));
+        var source=Enumerable.Range(0,1100).Select(x=>(byte)(x%19)).ToArray();
+        var zip=Wire.Compress(source,source.Length);
+        Check(Wire.Expand(Reader(zip),1100).SequenceEqual(source));
+        Reject(()=>Wire.Expand(Reader(zip),1151));
+        Reject(()=>Wire.Expand(Reader(zip),1099));
+        Reject(()=>Wire.Expand(Reader(zip),1101));
         var batch=Wire.Pack(Op.Holes,1,w=>w.Write(new byte[45*25]));
         Check(batch.Length==1137);
         Reject(()=>Wire.Pack(Op.Holes,1,w=>w.Write(new byte[46*25])));

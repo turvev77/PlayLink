@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=17;
+    internal const byte Version=18;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // One extra datagram protects a complete physics tick from a single lost fragment.
     internal static byte[] Parity(System.Collections.Generic.IList<byte[]> fragments){
@@ -60,8 +60,38 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Holes) throw new InvalidDataException();
+        if(op>Op.Packed) throw new InvalidDataException();
         return op;
+    }
+    // Signed 24-bit world coordinates at 1/512 of a game unit.
+    internal static void Coord(BinaryWriter w,float v){
+        int n=(int)Math.Round(v*512);
+        if(n<-5120000 || n>5120000)throw new InvalidDataException();
+        w.Write((ushort)n);w.Write((byte)(n>>16));
+    }
+    internal static float Coord(BinaryReader r){
+        int n=r.ReadUInt16()|(r.ReadSByte()<<16);
+        if(n<-5120000 || n>5120000)throw new InvalidDataException();
+        return n/512f;
+    }
+    internal static byte[] Compress(byte[] src,int len){
+        using(var result=new MemoryStream()){
+            using(var zip=new System.IO.Compression.DeflateStream(result,System.IO.Compression.CompressionMode.Compress,true))
+                zip.Write(src,0,len);
+            return result.ToArray();
+        }
+    }
+    internal static byte[] Expand(BinaryReader r,int size){
+        if(size<=0 || size>MaxPacket)throw new InvalidDataException();
+        var result=new byte[size];
+        using(var zip=new System.IO.Compression.DeflateStream(r.BaseStream,System.IO.Compression.CompressionMode.Decompress,true)){
+            for(int i=0;i<size;){
+                int n=zip.Read(result,i,size-i);
+                if(n<=0)throw new InvalidDataException();i+=n;
+            }
+            if(zip.ReadByte()!=-1)throw new InvalidDataException();
+        }
+        return result;
     }
     internal static float Number(BinaryReader r,float max=10000) {
         float v=r.ReadSingle();

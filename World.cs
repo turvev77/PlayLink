@@ -25,7 +25,7 @@ public sealed partial class Link {
         public byte[] lastDetails;
         public Vector4[] lastPoints;
         public float[] lastTimes;
-        public float resend,lastHP,lastTemp,lastCharge;
+        public float statusDue,resend,lastHP,lastTemp,lastCharge;
         public bool lastFire;
     }
     class Item {
@@ -136,7 +136,7 @@ public sealed partial class Link {
                 var bytes=item.parts[i].marks;int slot=i;
                 if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
             }
-            foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
+            foreach(var b in item.parts){b.statusDue=b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
         SyncHoles(p,true);
     }
     readonly List<byte[]> chunks=new List<byte[]>();
@@ -149,27 +149,33 @@ public sealed partial class Link {
         SendClockIfChanged();chunks.Clear();
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
+            int lastId=0;
             foreach(var item in world.Values){
                 if(!item.root)continue;
                 for(int i=0;i<item.parts.Length;i++){
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
-                    bool unchanged=b.previousAlive==alive && (!alive || (b.pos==rb.position && Mathf.Abs(b.angle-rb.rotation)<.001f &&
-                        hp==b.lastHP && Mathf.Abs(temp-b.lastTemp)<.05f && Mathf.Abs(charge-b.lastCharge)<.01f && fire==b.lastFire));
-                    if(unchanged && b.resend>Now)continue;
-                    // Repeat the last moving pose shortly after it settles, then stagger idle repairs.
-                    b.resend=Now+(unchanged?RefreshInterval(item.id,i):.20f);b.previousAlive=alive;
-                    if(alive){b.pos=rb.position;b.angle=rb.rotation;b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;}
-                    w.Write(item.id);w.Write((byte)i);w.Write(alive);
+                    bool vital=alive && (!b.previousAlive || Mathf.Abs(hp-b.lastHP)>.05f || (hp<=0)!=(b.lastHP<=0) ||
+                        Mathf.Abs(temp-b.lastTemp)>.1f || Mathf.Abs(charge-b.lastCharge)>.02f || fire!=b.lastFire);
+                    bool status=alive && (vital || Now>=b.statusDue);
+                    bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
+                    if(still && b.resend>Now && !status)continue;
+                    b.resend=Now+(still?RefreshInterval(item.id,i):.20f);b.previousAlive=alive;
+                    if(stream.Length==0 || lastId!=item.id){w.Write((byte)255);w.Write(item.id);lastId=item.id;}
+                    w.Write((byte)i);
+                    w.Write((byte)((alive?1:0)|(status?2:0)|(fire?4:0)));
                     if(alive){
-                        WritePos(w,rb.position);w.Write(Safe(rb.rotation%360,360));
-                        w.Write(Safe(b.phys?b.phys.Temperature:0,1000000));
-                        w.Write(Safe(b.phys?b.phys.Charge:0,1000000));
-                        w.Write(Safe(b.limb?b.limb.Health:0,1000000));
-                        w.Write(b.phys && b.phys.OnFire);
+                        b.pos=rb.position;b.angle=rb.rotation;
+                        Wire.Coord(w,b.pos.x);Wire.Coord(w,b.pos.y);
+                        w.Write((ushort)Mathf.RoundToInt(Mathf.Repeat(b.angle,360)*(65536f/360f)));
+                        if(status){
+                            b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
+                            b.statusDue=Now+(vital?.28f:RefreshInterval(item.id,i));
+                            w.Write(Safe(temp,1000000));w.Write(Safe(charge,1000000));w.Write(Safe(hp,1000000));
+                        }
                     }
-                    if(stream.Length>=1000){Flush(stream);stream.SetLength(0);}
+                    if(stream.Length>=1060){Flush(stream);stream.SetLength(0);}
                 }
             }
             if(stream.Length>0)Flush(stream);
@@ -192,6 +198,7 @@ public sealed partial class Link {
         if(!Track(obj,a.name,record.id))Destroy(obj);
     }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Packed){ReceivePacked(r);return;}
         if(op==Op.Holes){ReadHoles(r);return;}
         if(op==Op.Stream){ReadStream(r);return;}
         if(op==Op.Flight){ReadFlight(r);return;}
@@ -227,13 +234,15 @@ public sealed partial class Link {
         CollectFrame(r);
     }
     void Pose(uint n,BinaryReader r){
-        Item item;
+        Item item;int id=0;
         while(r.BaseStream.Position<r.BaseStream.Length){
-            int id=r.ReadInt32();int index=r.ReadByte();bool alive=r.ReadBoolean();
-            Vector2 pos=Vector2.zero;float rot=0,temp=0,charge=0,hp=0;bool fire=false;
+            int index=r.ReadByte();
+            if(index==255){id=r.ReadInt32();index=r.ReadByte();}
+            int flags=r.ReadByte();bool alive=(flags&1)!=0,status=(flags&2)!=0,fire=(flags&4)!=0;
+            Vector2 pos=Vector2.zero;float rot=0,temp=0,charge=0,hp=0;
             if(alive){
-                pos=ReadPos(r);rot=Wire.Number(r,360);temp=Wire.Number(r,1000000);
-                charge=Wire.Number(r,1000000);hp=Wire.Number(r,1000000);fire=r.ReadBoolean();
+                pos=new Vector2(Wire.Coord(r),Wire.Coord(r));rot=r.ReadUInt16()*(360f/65536);
+                if(status){temp=Wire.Number(r,1000000);charge=Wire.Number(r,1000000);hp=Wire.Number(r,1000000);}
             }
             if(!world.TryGetValue(id,out item)||index>=item.parts.Length)continue;
             Part b=item.parts[index];
@@ -241,8 +250,10 @@ public sealed partial class Link {
             bool first=b.stamp==0;b.stamp=n;
             if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
             if(!alive)continue;
-            b.networkTemp=temp;b.received=Now;b.pos=pos;b.angle=rot;
+            b.received=Now;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
+            if(!status)continue;
+            b.networkTemp=temp;
             if(b.limb)b.limb.Health=hp;
             if(b.phys){
                 b.phys.Temperature=temp;b.phys.Charge=charge;

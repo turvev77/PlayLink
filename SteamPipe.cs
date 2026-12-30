@@ -23,8 +23,8 @@ internal static class SteamPipe {
     }
     public static int Send(ulong id,byte[] bytes,bool fast){
         NetIdentity who=(SteamId)id;
-        // Reliable control traffic, no Nagle delay for snapshots. Restart failed sessions on handshake.
-        return SteamAPI_ISteamNetworkingMessages_SendMessageToUser(Api,ref who,bytes,(uint)bytes.Length,fast?1:40,Wire.Channel);
+        // Reliable control traffic, discard stale snapshots under congestion. Restart failed sessions on handshake.
+        return SteamAPI_ISteamNetworkingMessages_SendMessageToUser(Api,ref who,bytes,(uint)bytes.Length,fast?5:40,Wire.Channel);
     }
     public static void Close(ulong id){
         NetIdentity who=(SteamId)id;
@@ -43,4 +43,3 @@ internal static class SteamPipe {
     }
 }
 }
-

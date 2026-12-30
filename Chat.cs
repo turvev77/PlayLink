@@ -34,6 +34,27 @@ public sealed partial class Link {
     RectTransform historyPanel;
     int historyOffset;
     float wheelRemainder;
+    AudioClip messageTick;
+    void PlayMessageTick(UISoundBehaviour ui){
+        if(!ui || !ui.AudioSource || !ui.UpClip)return;
+        if(!messageTick){
+            var original=ui.UpClip;
+            var samples=new float[original.samples*original.channels];
+            if(original.GetData(samples,0)){
+                float peak=0;
+                foreach(float v in samples)peak=Mathf.Max(peak,Mathf.Abs(v));
+                if(peak>.0001f){
+                    // Boost the quiet tail and limit the transient without touching shared UI audio.
+                    float gain=2.2f/peak;
+                    for(int i=0;i<samples.Length;i++)samples[i]=.94f*(float)Math.Tanh(samples[i]*gain);
+                    var clip=AudioClip.Create("PPGO chat",original.samples,original.channels,original.frequency,false);
+                    if(clip.SetData(samples,0))messageTick=clip;else Destroy(clip);
+                }
+            }
+        }
+        if(messageTick)ui.AudioSource.PlayOneShot(messageTick);
+        else ui.AudioSource.PlayOneShot(ui.UpClip,3f);
+    }
     void ShowMessage(string name,string text,bool incoming=false){
         text=Wire.Clean(text).Trim();
         if(text.Length==0 || !Global.main)return;
@@ -47,8 +68,7 @@ public sealed partial class Link {
             NotificationControllerBehaviour.Show(markup);
             StartCoroutine(KeepCase(markup));
         }
-        var ui=UISoundBehaviour.Main;
-        if(incoming && ui && ui.AudioSource && ui.UpClip)ui.AudioSource.PlayOneShot(ui.UpClip,2.5f);
+        if(incoming)PlayMessageTick(UISoundBehaviour.Main);
     }
     System.Collections.IEnumerator KeepCase(string markup){
         var area=FindObjectOfType<NotificationControllerBehaviour>();

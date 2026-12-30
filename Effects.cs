@@ -161,7 +161,7 @@ public sealed partial class Link {
         }
     }
     void SendAnimations(MemoryStream batch){
-        if(batch.Length>0)All(Op.Effect,x=>{x.Write(effectSerial);x.Write(batch.GetBuffer(),0,(int)batch.Length);},true);
+        if(batch.Length>0)SendPacked(Op.Effect,effectSerial,batch);
     }
     void ReceiveEffects(BinaryReader r){
         uint seq=r.ReadUInt32();

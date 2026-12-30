@@ -18,7 +18,7 @@ public sealed partial class Link {
         PublishEffects();
         if(Now>=nextWires){nextWires=Now+.1f;PublishCables();}
         if(Now<nextDetails)return;
-        nextDetails=Now+(count>120?.34f:.19f);++serialDetails;
+        nextDetails=Now+sendLoad*(count>120?.34f:.19f);++serialDetails;
         using(var ms=new MemoryStream())
         using(var w=new BinaryWriter(ms)){
             foreach(var item in world.Values){
@@ -58,10 +58,26 @@ public sealed partial class Link {
                     if(ms.Length>975){SendDetails(ms);ms.SetLength(0);}
                 }
             }
-            if(ms.Length>0)SendDetails(ms);
+            if(ms.Length>0)SendDetails(ms);FlushWounds();
         }
     }
-    void SendDetails(MemoryStream ms){All(Op.Detail,w=>{w.Write(serialDetails);w.Write(ms.GetBuffer(),0,(int)ms.Length);},true);}
+    void SendDetails(MemoryStream ms){SendPacked(Op.Detail,serialDetails,ms);}
+    void SendPacked(Op kind,uint serial,MemoryStream ms){
+        int n=(int)ms.Length;
+        var packed=n>=200?Wire.Compress(ms.GetBuffer(),n):null;
+        if(packed!=null && packed.Length+12<n)
+            All(Op.Packed,w=>{w.Write((byte)kind);w.Write(serial);w.Write((ushort)n);w.Write(packed);},true);
+        else All(kind,w=>{w.Write(serial);w.Write(ms.GetBuffer(),0,n);},true);
+    }
+    void ReceivePacked(BinaryReader r){
+        Op kind=(Op)r.ReadByte();uint seq=r.ReadUInt32();
+        if(kind!=Op.Detail && kind!=Op.Effect && kind!=Op.Wounds)return;
+        var data=Wire.Expand(r,r.ReadUInt16());
+        using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
+            w.Write(seq);w.Write(data);stream.Position=0;
+            using(var read=new BinaryReader(stream))Replica(kind,read);
+        }
+    }
     void ReceiveDetails(BinaryReader r){
         uint seq=r.ReadUInt32();
         while(r.BaseStream.Position<r.BaseStream.Length){
@@ -113,6 +129,11 @@ public sealed partial class Link {
         b.machine.Health=health;
     }
     static readonly System.Reflection.MethodInfo broken=HarmonyLib.AccessTools.Method(typeof(DamagableMachineryBehaviour),"SetAsBroken");
+    readonly MemoryStream woundBatch=new MemoryStream();
+    void FlushWounds(){
+        if(woundBatch.Length==0)return;
+        SendPacked(Op.Wounds,serialDetails,woundBatch);woundBatch.SetLength(0);
+    }
     void PublishWounds(int id,int i,Part b,SkinMaterialHandler skin){
         int n=Math.Max(0,Math.Min(52,Math.Min(skin.currentDamagePointCount,skin.damagePoints.Length)));
         if(n<=0 && !b.hadWounds)return;
@@ -126,16 +147,27 @@ public sealed partial class Link {
         }
         if(!changed && Now<b.woundDue)return;
         b.woundDue=Now+RefreshInterval(id,i);
-        All(Op.Wounds,w=>{
-            w.Write(serialDetails);w.Write(id);w.Write((byte)i);w.Write((byte)Math.Max(n,0));
+        if(woundBatch.Length+6+n*20>1100)FlushWounds();
+        if(clear){All(Op.Wounds,x=>{x.Write(serialDetails);x.Write(id);x.Write((byte)i);x.Write((byte)0);});return;}
+        using(var w=new BinaryWriter(woundBatch,System.Text.Encoding.UTF8,true)){
+            w.Write(id);w.Write((byte)i);w.Write((byte)Math.Max(n,0));
             for(int j=0;j<n;j++){
                 var v=skin.damagePoints[j];for(int k=0;k<4;k++)w.Write(Safe(v[k],1000000));
                 w.Write(skin.damagePointTimeStamps!=null && j<skin.damagePointTimeStamps.Length?Safe(Time.time-skin.damagePointTimeStamps[j],1000000):0);
             }
-        },!clear);
+        }
     }
     void ReceiveWounds(BinaryReader r){
-        uint seq=r.ReadUInt32();int id=r.ReadInt32(),i=r.ReadByte(),n=r.ReadByte();Item item;
+        uint seq=r.ReadUInt32();
+        while(r.BaseStream.Position<r.BaseStream.Length){
+            int id=r.ReadInt32(),i=r.ReadByte(),n=r.ReadByte();
+            long end=r.BaseStream.Position+n*20;
+            if(n>52 || end>r.BaseStream.Length)throw new InvalidDataException();
+            ApplyWound(r,seq,id,i,n);r.BaseStream.Position=end;
+        }
+    }
+    void ApplyWound(BinaryReader r,uint seq,int id,int i,int n){
+        Item item;
         if(!world.TryGetValue(id,out item)||i>=item.parts.Length||n>52)return;
         var b=item.parts[i];if(!b.limb || !Wire.Newer(b.wounds,seq))return;
         var s=b.limb.SkinMaterialHandler;if(!s || s.damagePoints==null || n>s.damagePoints.Length)return;
