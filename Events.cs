@@ -53,19 +53,17 @@ public sealed partial class Link {
         if(self.Address(__instance.GetComponent<Rigidbody2D>(),out id,out index) && id!=0)
             Burst(14,__instance.transform.position,Vector2.zero,id,index);
     }
-    static bool ClearClick(){
+    static bool ClearClick(ClearButtonBehaviour __instance){
         if(!self || !self.Active)return true;
-        if(self.host){self.AnnounceClear();return true;}
-        var p=self.peers[0];
-        if(p.ready)self.Send(p,Op.Clear);
-        return false;
+        if(self.clearing && self.host){self.AnnounceClear();return true;}
+        self.ConfirmClear(__instance);return false;
     }
     void RequestClear(Peer p){
-        if(!p.ready || (discoverable && !p.delete) || Now<p.nextClear)return;
+        if(!p.ready || !p.clear || p.spectating || Now<p.nextClear)return;
         var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
         if(!button)return;
         p.nextClear=Now+2;
-        AccessTools.Method(typeof(ClearButtonBehaviour),"ClearEverything").Invoke(button,null);
+        RunClear(button);
     }
     // Native ClearMap scans active objects by layer. Include inactive and
     // detached pieces, but only from this scene's spawn list and network items.

@@ -128,14 +128,7 @@ public sealed partial class Link {
         }
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
         if(tab==3 && host && peers.Contains(selectedPeer)){
-            var p=selectedPeer;
-            PlayerRow(p,null);
-            Choice("edit: "+(p.edit?"on":"off"),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});
-            Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
-            Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
-            if(p.ready)Choice("transfer host",()=>Transfer(p));
-            Choice("kick",()=>{excluded.Add(p.id);Remove(p,"Player removed");Go(0);});
-            BackRow();return;
+            ManagePlayer(selectedPeer);return;
         }
         if(host){
             Choice(Wire.Clean(SteamClient.Name,18)+" · host",null);
@@ -146,6 +139,7 @@ public sealed partial class Link {
             }
             if(peers.Count>4)Choice(listPage==0?"more players":"previous players",()=>{listPage=1-listPage;BuildPage();});
             SeparateRoster();
+            Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);
             Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
         }else if(Guest){
             var p=peers[0];

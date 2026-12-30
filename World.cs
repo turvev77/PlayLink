@@ -33,6 +33,7 @@ public sealed partial class Link {
         public bool lastFire;
     }
     class Item {
+        public ulong owner;
         public int id;
         public GameObject root;
         public string asset;
@@ -86,6 +87,7 @@ public sealed partial class Link {
         if(bodies.Length==0 || bodies.Length>128 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
+        if(author!=null)Attribute(item,author.id);
         world.Add(id,item);RememberBodies(item);BindDevices(item);
         if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
@@ -93,7 +95,7 @@ public sealed partial class Link {
         return true;
     }
     void Forget(Item item){
-        ForgetBodies(item);DetachDevices(item);tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
+        Uncount(item);ForgetBodies(item);DetachDevices(item);tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
         if(!host){
             foreach(var part in item.parts)if(part.rb && (!item.root || !part.rb.transform.IsChildOf(item.root.transform)))Destroy(part.rb.gameObject);
             if(item.root)Destroy(item.root);
@@ -111,6 +113,7 @@ public sealed partial class Link {
     }
     // Defer replica creation until the last reliable description arrives.
     sealed class SpawnRecord {
+        public ulong owner;
         public int id,bodyCount;public string name;public Vector2 pos,size;public float angle;
     }
     List<SpawnRecord> incoming;
@@ -135,7 +138,7 @@ public sealed partial class Link {
         var t=item.root.transform;
         var pos=(Vector2)t.position;
         if(!Valid(pos))return;
-        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.asset);w.Write((byte)item.parts.Length);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
+        Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.owner);w.Write(item.asset);w.Write((byte)item.parts.Length);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
     void Sync(Peer p){Bulk(()=>SyncRecords(p));}
     void SyncRecords(Peer p){
@@ -239,7 +242,7 @@ public sealed partial class Link {
         }
         Resize(obj.transform,record.size);
         obj.transform.rotation=Quaternion.Euler(0,0,record.angle);
-        if(!Track(obj,a.name,record.id))Destroy(obj);
+        if(!Track(obj,a.name,record.id))Destroy(obj);else Attribute(world[record.id],record.owner);
     }
     void Replica(Op op,BinaryReader r){
         if(op==Op.Batch){ReadBatch(r);return;}
@@ -281,7 +284,7 @@ public sealed partial class Link {
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){
-            var record=new SpawnRecord{id=r.ReadInt32(),name=Wire.Str(r,160),bodyCount=r.ReadByte(),pos=ReadPos(r),size=ReadPos(r),angle=Wire.Number(r,361)};
+            var record=new SpawnRecord{id=r.ReadInt32(),owner=r.ReadUInt64(),name=Wire.Str(r,160),bodyCount=r.ReadByte(),pos=ReadPos(r),size=ReadPos(r),angle=Wire.Number(r,361)};
             if(incoming==null)CreateReplica(record);
             else if(incoming.Count<Wire.MaxObjects)incoming.Add(record);
             return;

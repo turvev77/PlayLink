@@ -1,0 +1,37 @@
+name: Publish PPGO 0.5.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-051.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish PPGO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/b167be7ba69237990b02d423a97259d7f0647b79" --jq .content | base64 --decode > PPGO-0.5.1-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/9c05d3127cbc4b710af4ce9d53318790e424c7bd" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/d10af7fa7501beb63ed2395ba8a0cc84da49e49a" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.5.1-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo '044b604b0e6f3710c7a60e7fe7f81c8f06eb9c1e0edeadf62e277b1a57eb0d8a  PPGO-0.5.1-PPG-1.28.81.zip' | sha256sum -c -
+          echo '5e5b22ae099d795ec6497fc07c306850b32a3239cf9d1f3e3ac55b65e4f1da67  PPGO-Installer-source.zip' | sha256sum -c -
+          echo 'e18294f28c8793e15cb21c39ca1ecf49d1e77e78bbf1c790560945d8c9688068  PPGO-Online.exe' | sha256sum -c -
+          echo '70d974895dec6a192616ba39202bc4acbb47398aee4aa7967ba7c2168a454977  PPGO.dll' | sha256sum -c -
+          echo '45e644ca3bede3d9c228abc6b18049d5ab0b131cc81bbbace977ff467775d7eb  setup.zip' | sha256sum -c -
+          unzip -p PPGO-0.5.1-PPG-1.28.81.zip PPGO/CHANGELOG.md | awk '/^## PPGO 0.5.1 Alpha/{take=1; next} /^## /{take=0} take' > notes.md
+          echo "[PPGO для Windows x64](https://github.com/$GH_REPO/releases/latest/download/PPGO-Online.exe)" >> notes.md
+          for attempt in {1..48}; do
+            if gh release view v0.5.0-alpha >/dev/null 2>&1; then break; fi
+            sleep 10
+          done
+          gh release view v0.5.0-alpha >/dev/null
+          gh release create v0.5.1 --target "$GITHUB_SHA" --latest --title 'PPGO 0.5.1 Alpha · People Playground 1.28.81' --notes-file notes.md PPGO-0.5.1-PPG-1.28.81.zip PPGO-Installer-source.zip PPGO-Online.exe PPGO.dll

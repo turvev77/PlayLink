@@ -100,7 +100,7 @@ public sealed partial class Link {
         if(owner.Id.Value==SteamClient.SteamId.Value){
             if(host)return;
             if(!Guest || (!peers[0].ready && peers[0].retries==0)){Stop();return;}
-            PromoteReplica();
+            LoadBans(lobby.GetData("blocked"));PromoteReplica();
             lobby.SetData("owner",SteamClient.SteamId.Value.ToString());
             SteamFriends.SetRichPresence("connect","+connect_lobby "+lobby.Id.Value);
             Log("Теперь вы хост");Trace("promoted objects="+world.Count);

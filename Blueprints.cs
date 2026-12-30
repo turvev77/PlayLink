@@ -90,6 +90,7 @@ public sealed partial class Link {
                 WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);w.Write(e.color.r);w.Write(e.color.g);w.Write(e.color.b);w.Write(e.color.a);w.Write(e.hidden);
             }
             if(stream.Length>Wire.MaxBuildBytes){Log("Описание постройки больше 8 МиБ");return;}
+            if(stream.Length>peers[0].maxBytes){Log("Превышен лимит сохранения комнаты");return;}
             int n=(int)stream.Length;
             var zip=Wire.Compress(stream.GetBuffer(),n);
             var p=peers[0];
@@ -161,7 +162,7 @@ public sealed partial class Link {
     }
     void ReadBuild(Peer p,BinaryReader r){
         int offset=r.ReadInt32(),length=r.ReadInt32(),raw=r.ReadInt32();
-        if(!p.spawn || length<1 || length>Wire.MaxBuildBytes || raw<0 || raw>Wire.MaxBuildBytes || (raw!=0 && raw<=length))return;
+        if(!p.spawn || length<1 || length>saveLimit || raw<0 || raw>saveLimit || (raw!=0 && raw<=length))return;
         if(offset==0){
             p.build=null;
             if(Now<p.nextBuild){Send(p,Op.Feedback,w=>w.Write("Подождите перед следующей вставкой"));return;}
@@ -179,6 +180,7 @@ public sealed partial class Link {
         if(raw>0)using(var compressed=new BinaryReader(new MemoryStream(plan.buffer)))plan.buffer=Wire.Expand(compressed,raw,Wire.MaxBuildBytes);
         using(var input=new BinaryReader(new MemoryStream(plan.buffer))){
             plan.digest=Wire.Str(input,64);plan.fileLength=input.ReadInt64();plan.pos=ReadPos(input);plan.flip=input.ReadBoolean();plan.total=input.ReadInt32();
+            if(!HasSpace(p,plan.total)){Send(p,Op.Feedback,w=>w.Write("Лимит предметов игрока"));return;}
             if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("На карте недостаточно места для постройки"));return;}
             for(int i=0;i<plan.total;i++){
                 var piece=new Piece{name=Wire.Str(input,200),pos=ReadPos(input),size=ReadPos(input),rotation=Wire.Number(input,1000000)};
