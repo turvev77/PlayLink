@@ -98,7 +98,9 @@ public sealed partial class Link {
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
-        foreach(var peer in peers)peer.upload=null;
+        foreach(var peer in peers){
+            peer.upload=null;peer.inventory=null;peer.repairAttempts=peer.wireChecks=peer.missingChecks=0;
+        }
         usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
@@ -210,7 +212,12 @@ public sealed partial class Link {
     }
     void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
     void CreateReplica(SpawnRecord record){
-        if(world.ContainsKey(record.id)||world.Count>=Wire.MaxObjects)return;
+        Item existing;
+        if(world.TryGetValue(record.id,out existing)){
+            if(existing.root)return;
+            Forget(existing);
+        }
+        if(world.Count>=Wire.MaxObjects)return;
         if(record.name.StartsWith("@",StringComparison.Ordinal)){CreateSecondary(record);return;}
         var a=Allowed(record.name,true);
         if(!a){status="Недоступно · "+record.name;Trace(status);Log(status);return;}
@@ -247,7 +254,15 @@ public sealed partial class Link {
         if(op==Op.Cable){ReceiveCables(r);return;}
         if(op==Op.Detail){ReceiveDetails(r);return;}
         if(op==Op.Wounds){ReceiveWounds(r);return;}
-        if(op==Op.Reset){uint boundary=r.ReadUInt32();ClearWorld();lastApplied=boundary;peers[0].loadingUntil=Now+30;return;}
+        if(op==Op.Reset){
+            // A snapshot replaces only the incoming scene. A concurrent upload
+            // still belongs to this session and the host expects its next offset.
+            uint boundary=r.ReadUInt32();var peer=peers[0];var upload=peer.upload;
+            float deadline=nextBlueprint;
+            ClearWorld();lastApplied=boundary;peer.loadingUntil=Now+30;
+            if(peer.spawn){peer.upload=upload;nextBlueprint=deadline;}
+            return;
+        }
         if(op==Op.Time){ReadClock(r);return;}
         if(op==Op.Remove){if(world.TryGetValue(r.ReadInt32(),out item))Forget(item);return;}
         if(op==Op.Create){

@@ -40,6 +40,22 @@ class ProtocolTests {
         Reject(()=>Wire.Expand(Reader(zip),1101));
         Check(Wire.IdSummary(new[]{10,20,30})==Wire.IdSummary(new[]{30,10,20}));
         Check(Wire.IdSummary(new[]{10,20,30})!=Wire.IdSummary(new[]{10,20,31}));
+        var damaged=new System.Collections.Generic.HashSet<int>{42};
+        foreach(int kind in new[]{6,22}){
+            using(var edges=new MemoryStream())using(var w=new BinaryWriter(edges)){
+                w.Write(1234);w.Write(true);w.Write((byte)kind);
+                w.Write(17);w.Write((byte)1);w.Write(0f);w.Write(0f);
+                w.Write(42);w.Write((byte)0);w.Write(0f);w.Write(0f);
+                var edge=edges.ToArray();
+                Check(Wire.Touches(edge,damaged));
+                Check(Wire.Touches(edge,new System.Collections.Generic.HashSet<int>{17}));
+                Check(!Wire.Touches(edge,new System.Collections.Generic.HashSet<int>{1234}));
+                Check(!Wire.Touches(edge.Take(22).ToArray(),damaged));
+                edge[4]=0;Check(!Wire.Touches(edge,damaged));
+            }
+        }
+        var sceneIds=Enumerable.Range(1,600).ToArray();
+        Check(Wire.IdSummary(sceneIds)!=Wire.IdSummary(sceneIds.Skip(1).Concat(new[]{90001})));
         for(int count=3;count<=216;count++){
             var items=Enumerable.Range(0,count).Select(j=>Enumerable.Repeat((byte)(j+1),17+j).ToArray()).ToArray();
             int stripes=Wire.Groups(count);

@@ -131,6 +131,11 @@ internal static class Wire {
         if(s.Length>limit) throw new InvalidDataException();
         return s;
     }
+    // Joint and link records share the same 32-byte endpoint prefix.
+    internal static bool Touches(byte[] data,System.Collections.Generic.HashSet<int> objects){
+        return data!=null && data.Length>=32 && data[4]!=0 &&
+            (objects.Contains(BitConverter.ToInt32(data,6)) || objects.Contains(BitConverter.ToInt32(data,19)));
+    }
     internal static uint IdSummary(System.Collections.Generic.IEnumerable<int> ids){
         unchecked{
             uint sum=0;

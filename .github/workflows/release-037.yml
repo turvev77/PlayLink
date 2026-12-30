@@ -1,0 +1,32 @@
+name: Publish PPGO 0.3.7
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-037.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish PPGO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/57b98186a40f361b88a7dac9df6bb3cef23eec4d" --jq .content | base64 --decode > PPGO-0.3.7-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/964313255975911e2d5b33519f7e9ba99a555119" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/9ce71d7e155a8f2a387f8816156615eee548e433" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.3.7-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo 'ed2232cd581986b63b1b746e25d2b8f952e0468d60f436b9e5c0f0be1933fcaa  PPGO-0.3.7-PPG-1.28.81.zip' | sha256sum -c -
+          echo '380bd7a297802bb1ae8522c13a94bd9ce1d49e8cb77bd96a851f6eb57275cd7a  PPGO-Installer-source.zip' | sha256sum -c -
+          echo '188f60409270e7b7a446de7a86cafb713013a111b945a2553f59adceeb503f9d  PPGO-Online.exe' | sha256sum -c -
+          echo '04d0e81f1244f9a0acbf2158a9cf57c7d68393d9597ee2f02e0255eda000a532  PPGO.dll' | sha256sum -c -
+          echo '0755de923c7f74593044d85a70b92bda7b150745fe7a8d02e5eecdc8eef334d6  setup.zip' | sha256sum -c -
+          unzip -p PPGO-0.3.7-PPG-1.28.81.zip PPGO/CHANGELOG.md | awk '/^## PPGO 0.3.7 Alpha/{take=1; next} /^## /{take=0} take' > notes.md
+          echo "[PPGO для Windows x64](https://github.com/$GH_REPO/releases/latest/download/PPGO-Online.exe)" >> notes.md
+          gh release create v0.3.7 --target "$GITHUB_SHA" --latest --title 'PPGO 0.3.7 Alpha · People Playground 1.28.81' --notes-file notes.md PPGO-0.3.7-PPG-1.28.81.zip PPGO-Installer-source.zip PPGO-Online.exe PPGO.dll
