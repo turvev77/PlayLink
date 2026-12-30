@@ -23,12 +23,17 @@ class ProtocolTests {
         foreach(var stale in new[]{Op.Create,Op.Remove,Op.Batch,Op.Cable,Op.Frame,Op.Blueprint,Op.Clear,Op.Flight})
             Check(Wire.ObsoleteAfterClear(stale,true));
         Check(Wire.Newer(uint.MaxValue,0));
+        Check(Wire.DelayFactor(20,0)==1 && Wire.DelayFactor(160,20)>1);
+        Check(Wire.DelayFactor(1000,500)<=1.65f);
+        Check(Wire.BlendSeconds(.05f,40)>Wire.BlendSeconds(.05f,0));
+        Check(Wire.BlendSeconds(10,500)<=.18f);
+        for(int i=1;i<=128;i++)Check(Wire.IdleSeconds(i,0)>=24 && Wire.IdleSeconds(i,0)<40);
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=21;
+            packet[2]=22;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){

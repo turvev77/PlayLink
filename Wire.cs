@@ -2,11 +2,11 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch, ModMismatch }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch, ModMismatch, View }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=22;
+    internal const byte Version=23;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -101,7 +101,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.ModMismatch) throw new InvalidDataException();
+        if(op>Op.View) throw new InvalidDataException();
         return op;
     }
     // Signed 24-bit world coordinates at 1/512 of a game unit.
@@ -164,6 +164,15 @@ internal static class Wire {
             }
             return sum;
         }
+    }
+    internal static float IdleSeconds(int id,int slot){
+        return 24f+((id*109+slot*71)&1023)/64f;
+    }
+    internal static float DelayFactor(float ping,float jitter){
+        return Math.Min(1.65f,1f+Math.Max(0,ping-85)*.002f+Math.Max(0,jitter-12)*.004f);
+    }
+    internal static float BlendSeconds(float spacing,float jitter){
+        return Math.Min(.18f,Math.Max(.016f,spacing*.85f+Math.Min(.04f,jitter*.0005f)));
     }
     internal static bool Newer(uint current,uint incoming) {
         return unchecked((int)(incoming-current))>0;

@@ -191,7 +191,13 @@ public sealed partial class Link {
         }
     }
     void PublishCables(){Bulk(PublishCableRecords);}
+    readonly HashSet<int> wiredItems=new HashSet<int>();
+    void RememberWired(Rigidbody2D rb){
+        BodyAddress addr;
+        if(rb && addresses.TryGetValue(rb,out addr))wiredItems.Add(addr.id);
+    }
     void PublishCableRecords(){
+        wiredItems.Clear();
         foreach(var j in kinds.Keys.Where(x=>!x).ToArray())kinds.Remove(j);
         cables.Clear();
         foreach(var c in FindObjectsOfType<WireBehaviour>()){
@@ -200,6 +206,7 @@ public sealed partial class Link {
             int kind=Kind(c),key=c.GetInstanceID();if(kind<0)continue;
             var data=EncodeJoint(key,kind,c.untypedJoint,c);if(data==null)continue;
             cables[key]=c;
+            RememberWired(c.untypedJoint.attachedRigidbody);RememberWired(c.untypedJoint.connectedBody);
             foreach(var p in peers)if(p.ready){
                 byte[] old;
                 if(p.sentWires.TryGetValue(key,out old)&&data.SequenceEqual(old))continue;

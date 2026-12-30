@@ -8,9 +8,11 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.0")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.1")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
+        public Vector2 viewCenter,viewHalf;
+        public float viewExpires,meanPing,jitter,warningUntil;
         public ulong id;public uint sceneRevision,clearFrame;public int clearFlight;
         public string name;
         public long key,challenge,lastHole;
@@ -271,15 +273,16 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(Now>=p.rateAt+1){
                     float interval=p.rateAt==0?1:Now-p.rateAt;
                     p.upRate=(p.txBytes-p.lastTx)/(interval*1024);p.downRate=(p.rxBytes-p.lastRx)/(interval*1024);
+                    if(p.errors>p.previousErrors || p.backlog.Count>96)p.warningUntil=Now+2;
                     if(host && p.ready){
                         bool saturated=p.errors>p.previousErrors || p.backlog.Count>0 || p.upRate>155;
                         if(saturated)p.loadFactor=Mathf.Min(1.95f,p.loadFactor*1.22f);
                         else if(p.upRate<125)p.loadFactor=Mathf.Max(1f,p.loadFactor-.12f);
-                        p.previousErrors=p.errors;
                     }
+                    p.previousErrors=p.errors;
                     p.rateAt=Now;p.lastTx=p.txBytes;p.lastRx=p.rxBytes;
                 }
-                if(host && p.ready)sendLoad=Mathf.Max(sendLoad,p.loadFactor);
+                if(host && p.ready)sendLoad=Mathf.Max(sendLoad,Mathf.Max(p.loadFactor,Wire.DelayFactor(p.meanPing,p.jitter)));
                 if(Now>=p.report){
                     Trace("peer#"+peers.IndexOf(p)+" ready="+p.ready+" tx="+p.sent+"/"+p.txBytes+"B rx="+p.received+"/"+p.rxBytes+"B dropped="+p.drops+" failed="+p.errors+" queued="+p.backlog.Count+" repaired="+recoveredTicks+" skipped="+skippedTicks+" ping="+p.rtt+"ms bodies="+count+" upKiB="+p.upRate.ToString("F1")+" load="+p.loadFactor.ToString("F2")+" relay="+SteamNetworkingUtils.Status);
                     p.report=Now+10;
@@ -289,10 +292,10 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.0 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.1 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
-            if(Guest && peers[0].ready)Controls();
+            if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)Heartbeat();else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
@@ -302,7 +305,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
-                if(Now>=tick){tick=Now+Mathf.Min(count>2500?.45f:.16f,sendLoad*(count>4500?.34f:count>2500?.24f:count>600?.12f:count>120?.067f:peers.Any(x=>x.held)?.021f:.039f));Frames();}
+                if(Now>=tick){tick=Now+TickPeriod();Frames();}
                 PublishFlights();PublishDetails();
             }
         }catch(Exception e){Logger.LogError(e);Stop();CloseNetwork();status="Ошибка сеанса. См. BepInEx/LogOutput.log";}
@@ -391,7 +394,8 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 return;
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;
-            case Op.Pong:float dt=Now-r.ReadSingle();if(dt>=0 && dt<40)p.rtt=(int)(dt*1000);return;
+            case Op.Pong:SamplePing(p,Now-r.ReadSingle());return;
+            case Op.View:if(host)ReadView(p,r);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
             case Op.Pointers:if(!host)ReceivePointers(r);return;
             case Op.Cursor:

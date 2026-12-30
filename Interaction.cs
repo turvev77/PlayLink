@@ -8,9 +8,14 @@ namespace PPGO {
 public sealed partial class Link {
     readonly Dictionary<uint,byte[][]> pendingFrames=new Dictionary<uint,byte[][]>();
     readonly Dictionary<uint,byte[][]> repair=new Dictionary<uint,byte[][]>();
-    int recoveredTicks,skippedTicks;
+    int recoveredTicks,skippedTicks,lossCount;
+    float lossWindow;
     void DiscardFrame(uint n){
-        if(pendingFrames.Remove(n))skippedTicks++;
+        if(pendingFrames.Remove(n)){
+            skippedTicks++;
+            if(Now-lossWindow>2){lossWindow=Now;lossCount=0;}
+            if(++lossCount>=3 && Guest)peers[0].warningUntil=Now+3;
+        }
         repair.Remove(n);
     }
     uint lastApplied;

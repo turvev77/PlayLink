@@ -61,7 +61,7 @@ public sealed partial class Link {
                     }
                     if(b.lastDetails==null || b.lastDetails.Length!=length)b.lastDetails=new byte[length];
                     Buffer.BlockCopy(record,start,b.lastDetails,0,length);
-                    b.detailDue=Now+(same?RefreshInterval(item.id,i):.36f);
+                    b.detailDue=Now+(same?RefreshPart(b,item.id,i):.36f);
                     if(ms.Length>975){SendDetails(ms);ms.SetLength(0);}
                 }
             }

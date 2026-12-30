@@ -86,6 +86,7 @@ public sealed partial class Link {
     void OnGUI(){
         if(!Active || !scene || !scene.camera || open || scene.GetPausedMenu())return;
         int n=0;
+        DrawConnection();
         foreach(var p in peers)if(p.ready)DrawPointer(p,n++==0?Color.cyan:Color.white);
         foreach(var p in otherPlayers.Values)DrawPointer(p,n++==1?Color.green:Color.yellow);
 

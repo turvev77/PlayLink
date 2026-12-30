@@ -16,7 +16,8 @@ public sealed partial class Link {
         public Vector2 pos;
         public float angle;
         public uint stamp,detail,wounds;
-        public float received;
+        public Vector2 blendOrigin;
+        public float received,blendAngle,spacing,duration,lastMotion;
         public float networkTemp;
         public DamagableMachineryBehaviour machine;
         public DestroyableBehaviour destruct;
@@ -101,7 +102,7 @@ public sealed partial class Link {
         foreach(var peer in peers){
             peer.upload=null;peer.inventory=null;peer.repairAttempts=peer.wireChecks=peer.missingChecks=0;
         }
-        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();drag=false;ClearCables();
+        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();wiredItems.Clear();motionLoad=0;drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
     sealed class SpawnRecord {
@@ -157,7 +158,7 @@ public sealed partial class Link {
     void Frames(){SendClockIfChanged();WriteFrames(null);}
     void WriteFrames(Peer target){
         if(++frame==0)++frame;
-        chunks.Clear();
+        chunks.Clear();float time=Now;int moving=0;
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
             int lastId=0;
@@ -173,9 +174,14 @@ public sealed partial class Link {
                     bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
                     if(target==null){
                         if(still && b.resend>Now && !status)continue;
+                        if(alive && !still){
+                            if(b.previousAlive && !vital && !status && item.parts.Length==1 && count>120 &&
+                                time-b.lastMotion<.22f && !wiredItems.Contains(item.id) && !InView(rb.position,time))continue;
+                            b.lastMotion=time;moving++;
+                        }
                         if(!still){b.settling=true;b.resend=Now+.18f;}
                         else if(b.settling){b.settling=false;b.resend=Now+.45f;}
-                        else b.resend=Now+RefreshInterval(item.id,i);
+                        else b.resend=Now+RefreshPart(b,item.id,i);
                         b.previousAlive=alive;
                     }
                     if(stream.Length==0 || lastId!=item.id){w.Write((byte)255);w.Write(item.id);lastId=item.id;}
@@ -188,7 +194,7 @@ public sealed partial class Link {
                         if(status){
                             if(target==null){
                                 b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
-                                b.statusDue=Now+(vital?.22f:b.recheckStatus?.48f:RefreshInterval(item.id,i));
+                                b.statusDue=Now+(vital?.22f:b.recheckStatus?.48f:RefreshPart(b,item.id,i));
                                 b.recheckStatus=vital;
                             }
                             w.Write(Safe(temp,1000000));w.Write(Safe(charge,1000000));w.Write(Safe(hp,1000000));
@@ -198,6 +204,7 @@ public sealed partial class Link {
                 }
             }
             if(stream.Length>0)Flush(stream);
+            if(target==null)motionLoad=Mathf.Lerp(motionLoad,Mathf.Min(.34f,moving*.000068f),.35f);
             for(int j=0;j<chunks.Count;j++){
                 Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);};
                 if(target!=null)Send(target,Op.Frame,payload);
@@ -294,7 +301,13 @@ public sealed partial class Link {
             bool first=b.stamp==0;b.stamp=n;
             if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
             if(!alive)continue;
-            b.received=Now;b.pos=pos;b.angle=rot;
+            float time=Now,gap=time-b.received;
+            var tr=b.rb.transform;
+            b.blendOrigin=tr.position;b.blendAngle=tr.eulerAngles.z;
+            if(gap>.005f && gap<.5f)b.spacing=b.spacing>0?Mathf.Lerp(b.spacing,gap,.3f):gap;
+            b.duration=first || (b.blendOrigin-pos).sqrMagnitude>400?0:
+                Wire.BlendSeconds(b.spacing>0?b.spacing:.04f,peers[0].jitter);
+            b.received=time;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(!status)continue;
             b.receivedStatus=true;b.networkTemp=temp;
@@ -309,12 +322,12 @@ public sealed partial class Link {
         FinishChatFrame();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
-            float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
+            float time=Now;
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
-                var t=b.rb.transform;Vector2 from=t.position;
+                var t=b.rb.transform;float f=b.duration<=0?1:Mathf.Clamp01((time-b.received)/b.duration);
                 if(b.phys && b.receivedStatus)b.phys.Temperature=b.networkTemp;
-                var pos=Vector2.Lerp(from,b.pos,f);
-                t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
+                var pos=Vector2.Lerp(b.blendOrigin,b.pos,f);
+                t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(b.blendAngle,b.angle,f)));
             }
             RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();
         }else if(host && scene)MoveGrabs();

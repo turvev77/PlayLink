@@ -123,7 +123,7 @@ public sealed partial class Link {
                 bool same=Wire.SameBytes(e.previous,ms.GetBuffer(),0,(int)ms.Length);
                 if(same && e.repeat>Now)continue;
                 var packet=same?e.previous:ms.ToArray();
-                e.repeat=Now+(same || e.previous==null?RefreshInterval(item.id,1):.28f);
+                e.repeat=Now+(same?RefreshVisual(item,1):.28f);
                 e.previous=packet;
                 if(batch.Length+packet.Length+18>Wire.MaxPacket){SendAnimations(batch);batch.SetLength(0);}
                 Wire.WriteRecord(output,packet);
@@ -142,8 +142,9 @@ public sealed partial class Link {
             }
             foreach(var f in e.more)w.Write(f && f.isEmitting);
             var bytes=stream.ToArray();
-            if(e.lastExtra!=null && Now<e.extraDue && bytes.SequenceEqual(e.lastExtra))return;
-            e.lastExtra=bytes;e.extraDue=Now+RefreshInterval(item.id,2);
+            bool sameExtra=e.lastExtra!=null && bytes.SequenceEqual(e.lastExtra);
+            if(sameExtra && Now<e.extraDue)return;
+            e.lastExtra=bytes;e.extraDue=Now+(sameExtra?RefreshVisual(item,2):.4f);
             All(Op.Extra,x=>{x.Write(effectSerial);x.Write(bytes);},true);
         }
     }
