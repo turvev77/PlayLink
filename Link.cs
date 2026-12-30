@@ -8,10 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.8")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.9")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
-        public ulong id;
+        public ulong id;public uint sceneRevision,clearFrame;public int clearFlight;
         public string name;
         public long key,challenge,lastHole;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
@@ -156,6 +156,10 @@ public sealed partial class Link : BaseUnityPlugin {
     }
     bool Send(Peer p,Op op,Action<BinaryWriter> payload=null,bool fast=false){
         if(fast && (Now<p.resume || p.backlog.Count>0))return false;
+        if(!host && Wire.SceneCommand(op)){
+            var write=payload;
+            payload=w=>{w.Write(p.sceneRevision);if(write!=null)write(w);};
+        }
         var bytes=Wire.Pack(op,op==Op.Hello?0:p.key,payload);
         if(bulkDepth>0 && op!=Op.Batch){
             if(!fast && BulkOp(op) && bytes.Length<=Wire.MaxPacket-7){
@@ -285,7 +289,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.8 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.9 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
@@ -329,7 +333,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapLoaderBehaviour.CurrentMap.UniqueIdentity);});
                 return;
             }
-            p.backlog.Clear();p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
+            p.backlog.Clear();p.sceneRevision=0;p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
         }
@@ -339,9 +343,10 @@ public sealed partial class Link : BaseUnityPlugin {
             Offer(p,Wire.Str(r,128));return;
         }
         if(!host && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
-            p.key=key;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
+            p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
+        if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;
         p.seen=Now;
         switch(op){
             case Op.Permissions:
@@ -354,23 +359,20 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Heart:
                 p.loadingUntil=0;
                 if(!host && r.BaseStream.Position<r.BaseStream.Length){
-                    int objects=r.ReadInt32(),wireCount=r.ReadInt32();uint summary=r.ReadUInt32();
+                    int objects=r.ReadInt32(),wireCount=r.ReadInt32();
+                    uint summary=r.ReadUInt32(),objectSummary=r.ReadUInt32(),revision=r.ReadUInt32();
+                    if(revision!=p.sceneRevision){
+                        if(!Wire.Newer(p.sceneRevision,revision))return;
+                        ApplyClear(p,revision,r.ReadUInt32(),r.ReadInt32());
+                        Trace("missed clear; requesting snapshot");
+                        Send(p,Op.Sync);return;
+                    }
                     // A host heartbeat follows the reliable end marker, never the middle of a paste.
                     if(incoming!=null){
                         incoming=null;p.missingChecks=0;p.nextSync=Now+5;
                         Trace("incomplete paste; requesting snapshot");Send(p,Op.Sync);return;
                     }
-                    if(r.BaseStream.Length-r.BaseStream.Position==4){
-                        CheckObjects(p,objects,r.ReadUInt32(),wireCount,summary);return;
-                    }
-                    bool missing=objects!=world.Count || world.Values.Any(x=>!x.root);
-                    if(!missing)CheckWires(p,wireCount,summary);
-                    p.missingChecks=missing?p.missingChecks+1:0;
-                    if(p.missingChecks>=3 && Now>=p.nextSync){
-                        p.missingChecks=0;p.nextSync=Now+15;
-                        Trace("snapshot mismatch objects="+world.Count+"/"+objects+" wires="+cables.Count+"/"+wireCount);
-                        Send(p,Op.Sync);
-                    }
+                    CheckObjects(p,objects,objectSummary,wireCount,summary);
                 }
                 return;
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;

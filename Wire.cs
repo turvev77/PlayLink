@@ -6,7 +6,7 @@ internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remo
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=20;
+    internal const byte Version=21;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -70,6 +70,24 @@ internal static class Wire {
         int n=r.ReadUInt16();
         if(n<1 || n>MaxPacket-18 || n>r.BaseStream.Length-r.BaseStream.Position)throw new InvalidDataException();
         return r.ReadBytes(n);
+    }
+    // Guest edits refer to the scene visible when the guest issued them.
+    internal static bool SceneCommand(Op op){
+        switch(op){
+            case Op.Clear:case Op.Spawn:case Op.Blueprint:case Op.Cable:
+            case Op.Action:case Op.Inventory:case Op.Sync:case Op.Cursor:case Op.Clock:return true;
+            default:return false;
+        }
+    }
+    internal static bool ObsoleteAfterClear(Op op,bool host){
+        if(!host)return SceneCommand(op);
+        switch(op){
+            case Op.Create:case Op.Remove:case Op.Batch:case Op.Cable:case Op.Mark:
+            case Op.Blueprint:case Op.Holes:case Op.Frame:case Op.Packed:case Op.Detail:
+            case Op.Wounds:case Op.Device:case Op.Flight:case Op.Stream:case Op.Audio:
+            case Op.Burst:case Op.Effect:case Op.Extra:case Op.Clear:return true;
+            default:return false;
+        }
     }
     internal static byte[] Pack(Op op, long session, Action<BinaryWriter> payload=null) {
         using(var stream=new MemoryStream())

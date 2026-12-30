@@ -12,12 +12,23 @@ class ProtocolTests {
     }
     static BinaryReader Reader(byte[] b){return new BinaryReader(new MemoryStream(b));}
     static void Main(){
+        foreach(var edit in new[]{Op.Spawn,Op.Clear,Op.Blueprint,Op.Action,Op.Sync,Op.Inventory,Op.Cable,Op.Clock,Op.Cursor}){
+            Check(Wire.SceneCommand(edit));
+            Check(Wire.ObsoleteAfterClear(edit,false));
+        }
+        foreach(var keep in new[]{Op.Hello,Op.Welcome,Op.Permissions,Op.Chat,Op.Bye,Op.Ping}){
+            Check(!Wire.SceneCommand(keep));
+            Check(!Wire.ObsoleteAfterClear(keep,true) && !Wire.ObsoleteAfterClear(keep,false));
+        }
+        foreach(var stale in new[]{Op.Create,Op.Remove,Op.Batch,Op.Cable,Op.Frame,Op.Blueprint,Op.Clear,Op.Flight})
+            Check(Wire.ObsoleteAfterClear(stale,true));
+        Check(Wire.Newer(uint.MaxValue,0));
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
         foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=19;
+            packet[2]=20;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){

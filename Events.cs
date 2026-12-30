@@ -85,7 +85,16 @@ public sealed partial class Link {
             foreach(var entry in activeVisuals)if(entry.root)old.Add(entry.root);
         }
         foreach(var p in peers){
+            // Preserve session messages, permissions and chat in their original order.
+            int queued=p.backlog.Count;
+            for(int i=0;i<queued;i++){
+                var bytes=p.backlog.Dequeue();
+                if(!Wire.ObsoleteAfterClear((Op)bytes[3],host))p.backlog.Enqueue(bytes);
+            }
+            if(p.backlog.Count<queued){p.congested=false;p.queueStart=Now;}
+            p.batch.SetLength(0);
             p.usingBody=null;Release(p);p.build=null;p.sentWires.Clear();
+            p.nextSync=p.nextSpawn=p.nextBuild=0;
             p.loadingUntil=p.nextObjects=p.nextRepair=p.nextInventory=0;
         }
         ClearWorld();
@@ -96,13 +105,20 @@ public sealed partial class Link {
     }
     void AnnounceClear(){
         ClearSpawned();
-        All(Op.Clear,w=>{w.Write(frame);w.Write(flightSerial);});
+        foreach(var p in peers)if(p.ready){
+            p.clearFrame=frame;p.clearFlight=flightSerial;
+            p.sceneRevision=unchecked(p.sceneRevision+1);
+            Send(p,Op.Clear,w=>{w.Write(p.sceneRevision);w.Write(frame);w.Write(flightSerial);});
+        }
     }
     void ClearReplica(BinaryReader r){
-        uint boundary=lastApplied;
-        if(r.BaseStream.Length-r.BaseStream.Position==8){
-            boundary=r.ReadUInt32();clearedFlight=r.ReadInt32();
-        }
+        var peer=peers[0];uint revision=r.ReadUInt32();
+        if(!Wire.Newer(peer.sceneRevision,revision))return;
+        ApplyClear(peer,revision,r.ReadUInt32(),r.ReadInt32());
+    }
+    void ApplyClear(Peer peer,uint revision,uint boundary,int flight){
+        clearedFlight=flight;
+        peer.sceneRevision=revision;
         var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
         ClearSpawned();lastApplied=boundary;
         if(button)scene.ClearMap(button.ToRemove,false);

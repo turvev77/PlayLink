@@ -28,7 +28,10 @@ public sealed partial class Link {
     void Heartbeat(){
         var ids=LiveWires().ToArray();
         uint check=Wire.IdSummary(ids),objects=Wire.IdSummary(world.Keys);
-        All(Op.Heart,w=>{w.Write(world.Count);w.Write(ids.Length);w.Write(check);w.Write(objects);});
+        foreach(var p in peers)if(p.ready)Send(p,Op.Heart,w=>{
+            w.Write(world.Count);w.Write(ids.Length);w.Write(check);w.Write(objects);
+            w.Write(p.sceneRevision);w.Write(p.clearFrame);w.Write(p.clearFlight);
+        });
     }
     void CheckWires(Peer p,int expected,uint summary){
         var ids=LiveWires().ToArray();
@@ -38,7 +41,6 @@ public sealed partial class Link {
         Trace("wire inventory "+ids.Length+"/"+expected);
         SendInventory(p,ids,false);
     }
-    // Older hosts send only the wire digest. Never send an extended inventory to them.
     void CheckObjects(Peer p,int expected,uint summary,int wireCount,uint wireSummary){
         if(incoming!=null)return;
         if(expected==world.Count && summary==Wire.IdSummary(world.Keys) && world.Values.All(x=>x.root)){
