@@ -16,7 +16,7 @@ public sealed partial class Link {
         public uint stamp;
     }
     readonly Dictionary<int,Flight> flying=new Dictionary<int,Flight>();
-    int flightSerial;uint flightTick;float nextFlight;
+    int flightSerial,clearedFlight;uint flightTick;float nextFlight;
     void ClearFlights(){
         if(!host)foreach(var f in flying.Values)if(f.go)Destroy(f.go);
         flying.Clear();finished.Clear();
@@ -60,7 +60,7 @@ public sealed partial class Link {
                 finished[id]=Now+1;continue;
             }
             var pos=ReadPos(r);float angle=Wire.Number(r,361);float until;
-            if(kind>=flights.Length || (finished.TryGetValue(id,out until) && until>Now))continue;
+            if(id<=clearedFlight || kind>=flights.Length || (finished.TryGetValue(id,out until) && until>Now))continue;
             if(!flying.TryGetValue(id,out f)){
                 if(flying.Count>=128)continue;
                 if(!flightAssets[kind] && !flightsLoaded){

@@ -232,7 +232,7 @@ public sealed partial class Link {
         if(op==Op.Holes){ReadHoles(r);return;}
         if(op==Op.Stream){ReadStream(r);return;}
         if(op==Op.Flight){ReadFlight(r);return;}
-        if(op==Op.Clear){ClearReplica();return;}
+        if(op==Op.Clear){ClearReplica(r);return;}
         if(op==Op.Audio){ReadSound(r);return;}
         if(op==Op.Mark){ReadMark(r);return;}
         if(op==Op.Blueprint){

@@ -67,15 +67,46 @@ public sealed partial class Link {
         p.nextClear=Now+2;
         AccessTools.Method(typeof(ClearButtonBehaviour),"ClearEverything").Invoke(button,null);
     }
-    void AnnounceClear(){
-        foreach(var p in peers){p.usingBody=null;Release(p);p.build=null;p.sentWires.Clear();}
-        hostHoles.Clear();activeVisuals.Clear();pooled.Clear();
-        All(Op.Clear);nextBlueprint=0;scanAt=Now+.15f;
+    // Native ClearMap scans active objects by layer. Include inactive and
+    // detached pieces, but only from this scene's spawn list and network items.
+    void ClearSpawned(){
+        var old=new HashSet<GameObject>();
+        foreach(var root in CatalogBehaviour.SpawnedGameObjects)
+            if(root && root.scene==scene.gameObject.scene)old.Add(root);
+        foreach(var item in world.Values){
+            if(item.root)old.Add(item.root);
+            foreach(var part in item.parts)
+                if(part.rb && (!item.root || !part.rb.transform.IsChildOf(item.root.transform)))
+                    old.Add(part.rb.gameObject);
+        }
+        foreach(var root in old)CatalogBehaviour.SpawnedGameObjects.Remove(root);
+        if(host){
+            foreach(var f in flying.Values)if(f.go && f.go.activeInHierarchy)old.Add(f.go);
+            foreach(var entry in activeVisuals)if(entry.root)old.Add(entry.root);
+        }
+        foreach(var p in peers){
+            p.usingBody=null;Release(p);p.build=null;p.sentWires.Clear();
+            p.loadingUntil=p.nextObjects=p.nextRepair=p.nextInventory=0;
+        }
+        ClearWorld();
+        // Destroy is deferred by Unity. The old roots have already left the
+        // catalogue so a scan later in this frame cannot register them again.
+        foreach(var root in old)if(root)Destroy(root);
+        scanAt=Now+.15f;
     }
-    void ClearReplica(){
+    void AnnounceClear(){
+        ClearSpawned();
+        All(Op.Clear,w=>{w.Write(frame);w.Write(flightSerial);});
+    }
+    void ClearReplica(BinaryReader r){
+        uint boundary=lastApplied;
+        if(r.BaseStream.Length-r.BaseStream.Position==8){
+            boundary=r.ReadUInt32();clearedFlight=r.ReadInt32();
+        }
         var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
+        ClearSpawned();lastApplied=boundary;
         if(button)scene.ClearMap(button.ToRemove,false);
-        ClearWorld();NotificationControllerBehaviour.Show("Cleared chamber");
+        NotificationControllerBehaviour.Show("Cleared chamber");
     }
     readonly Dictionary<GameObject,Item> audioOwners=new Dictionary<GameObject,Item>();
     static readonly Dictionary<Type,FieldInfo[]> clipFields=new Dictionary<Type,FieldInfo[]>();
