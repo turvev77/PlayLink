@@ -8,6 +8,8 @@ using UnityEngine.EventSystems;
 namespace PPGO {
 public sealed partial class Link {
     class Part {
+        public BloodContainer tank;public Joint2D[] joints;
+        public bool contact,wasMoving;public float networkCharge;public bool networkFire;
         public RigidbodyType2D originalType;
         public Vector2 lastVelocity;public float lastSpin;
         public byte[] marks;
@@ -87,6 +89,7 @@ public sealed partial class Link {
         if(bodies.Length==0 || bodies.Length>128 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
+        foreach(var b in item.parts)CachePhysics(b);
         if(author!=null)Attribute(item,author.id);
         world.Add(id,item);RememberBodies(item);BindDevices(item);
         if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
@@ -176,13 +179,14 @@ public sealed partial class Link {
                     var b=item.parts[i];var rb=b.rb;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
-                    bool vital=alive && (!b.previousAlive || Mathf.Abs(hp-b.lastHP)>.05f || (hp<=0)!=(b.lastHP<=0) ||
+                    bool motion=alive && !rb.IsSleeping() && (rb.velocity.sqrMagnitude>.00025f || Mathf.Abs(rb.angularVelocity)>.125f);
+                    bool vital=alive && (b.contact || motion!=b.wasMoving || !b.previousAlive || Mathf.Abs(hp-b.lastHP)>.05f || (hp<=0)!=(b.lastHP<=0) ||
                         Mathf.Abs(temp-b.lastTemp)>.1f || Mathf.Abs(charge-b.lastCharge)>.02f || fire!=b.lastFire);
                     bool status=alive && (target!=null || vital || Now>=b.statusDue);
                     bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
                     if(target==null){
                         if(still && b.resend>Now && !status)continue;
-                        if(alive && !still){
+                        if(alive && !still && !b.contact){
                             if(b.previousAlive && !vital && !status && item.parts.Length==1 && count>120 &&
                                 time-b.lastMotion<.22f && !wiredItems.Contains(item.id) && !InView(rb.position,time))continue;
                             b.lastMotion=time;moving++;
@@ -194,11 +198,13 @@ public sealed partial class Link {
                     }
                     if(stream.Length==0 || lastId!=item.id){w.Write((byte)255);w.Write(item.id);lastId=item.id;}
                     w.Write((byte)i);
-                    w.Write((byte)((alive?1:0)|(status?2:0)|(fire?4:0)));
+                    w.Write((byte)((alive?1:0)|(status?2:0)|(fire?4:0)|(motion?8:0)|(b.contact?16:0)));
+                    if(target==null){b.wasMoving=motion;b.contact=false;}
                     if(alive){
                         if(target==null){b.pos=rb.position;b.angle=rb.rotation;}
                         Wire.Coord(w,rb.position.x);Wire.Coord(w,rb.position.y);
                         w.Write((ushort)Mathf.RoundToInt(Mathf.Repeat(rb.rotation,360)*(65536f/360f)));
+                        if(motion)WriteMotion(w,rb);
                         if(status){
                             if(target==null){
                                 b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
@@ -214,14 +220,14 @@ public sealed partial class Link {
             if(stream.Length>0)Flush(stream);
             if(target==null)motionLoad=Mathf.Lerp(motionLoad,Mathf.Min(.34f,moving*.000068f),.35f);
             for(int j=0;j<chunks.Count;j++){
-                Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);};
+                Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((ushort)j);outgoing.Write((ushort)chunks.Count);outgoing.Write(chunks[j]);};
                 if(target!=null)Send(target,Op.Frame,payload);
                 else All(Op.Frame,payload,true);
             }
             if(target!=null)return;
             for(int group=0;group<Wire.Groups(chunks.Count);group++){
                 var extra=Wire.Parity(Wire.Stripe(chunks,group));
-                All(Op.Frame,x=>{x.Write(frame);x.Write((byte)(chunks.Count+group));x.Write((byte)chunks.Count);x.Write(extra);},true);
+                All(Op.Frame,x=>{x.Write(frame);x.Write((ushort)(chunks.Count+group));x.Write((ushort)chunks.Count);x.Write(extra);},true);
             }
         }
     }
@@ -298,9 +304,11 @@ public sealed partial class Link {
             int index=r.ReadByte();
             if(index==255){id=r.ReadInt32();index=r.ReadByte();}
             int flags=r.ReadByte();bool alive=(flags&1)!=0,status=(flags&2)!=0,fire=(flags&4)!=0;
+            Vector2 velocity=Vector2.zero;float spin=0;
             Vector2 pos=Vector2.zero;float rot=0,temp=0,charge=0,hp=0;
             if(alive){
                 pos=new Vector2(Wire.Coord(r),Wire.Coord(r));rot=r.ReadUInt16()*(360f/65536);
+                if((flags&8)!=0){velocity=new Vector2(r.ReadInt16()/64f,r.ReadInt16()/64f);spin=r.ReadInt16()/4f;}
                 if(status){temp=Wire.Number(r,1000000);charge=Wire.Number(r,1000000);hp=Wire.Number(r,1000000);}
             }
             if(!world.TryGetValue(id,out item)||index>=item.parts.Length)continue;
@@ -315,14 +323,12 @@ public sealed partial class Link {
             if(gap>.005f && gap<.5f)b.spacing=b.spacing>0?Mathf.Lerp(b.spacing,gap,.3f):gap;
             b.duration=first || (b.blendOrigin-pos).sqrMagnitude>400?0:
                 Wire.BlendSeconds(b.spacing>0?b.spacing:.04f,peers[0].jitter);
-            if(!first && gap>.005f && gap<.4f){
-                b.lastVelocity=Vector2.ClampMagnitude((pos-b.pos)/gap,150);
-                b.lastSpin=Mathf.Clamp(Mathf.DeltaAngle(b.angle,rot)/gap,-1000,1000);
-            }else{b.lastVelocity=Vector2.zero;b.lastSpin=0;}
+            b.lastVelocity=velocity;b.lastSpin=spin;b.contact=(flags&16)!=0;
+            if(b.contact)b.duration=Mathf.Min(.016f,b.duration);
             b.received=time;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(!status)continue;
-            b.receivedStatus=true;b.networkTemp=temp;
+            b.receivedStatus=true;b.networkTemp=temp;b.networkCharge=charge;b.networkFire=fire;
             if(b.limb)b.limb.Health=hp;
             if(b.phys){
                 b.phys.Temperature=temp;b.phys.Charge=charge;
@@ -337,10 +343,13 @@ public sealed partial class Link {
         if(Guest){
             float time=Now;
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
-                var t=b.rb.transform;float f=b.duration<=0?1:Mathf.Clamp01((time-b.received)/b.duration);
-                if(b.phys && b.receivedStatus)b.phys.Temperature=b.networkTemp;
-                var pos=Vector2.Lerp(b.blendOrigin,b.pos,f);
-                t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(b.blendAngle,b.angle,f)));
+                if(b.phys && b.receivedStatus){
+                    b.phys.Temperature=b.networkTemp;b.phys.Charge=b.networkCharge;
+                    if(b.networkFire!=b.phys.OnFire && time-b.received<.3f){
+                        if(b.networkFire)b.phys.Ignite(false);else b.phys.Extinguish();
+                    }
+                }
+                Predict(b,time);
             }
             RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();
         }else if(host && scene)MoveGrabs();

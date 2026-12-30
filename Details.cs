@@ -37,7 +37,9 @@ public sealed partial class Link {
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
                     w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)));
                     w.Write(Safe(machine?machine.Health:0,1000000));
-                    w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:b.rb.bodyType==RigidbodyType2D.Kinematic?16:0)));
+                    w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:b.rb.bodyType==RigidbodyType2D.Kinematic?16:0)|(b.tank?32:0)|(b.joints.Length>0?64:0)));
+                    if(b.tank)WriteMix(w,b.tank);
+                    if(b.joints.Length>0){w.Write((byte)b.joints.Length);w.Write(Connected(b));}
                     if(l){
                         var skin=l.SkinMaterialHandler;var blood=l.CirculationBehaviour;var person=l.Person;
                         w.Write(Safe(l.InternalTemperature,1000000));Unit(w,l.Numbness);
@@ -124,6 +126,7 @@ public sealed partial class Link {
                 b.originalType=(flags&8)!=0?RigidbodyType2D.Static:(flags&16)!=0?RigidbodyType2D.Kinematic:RigidbodyType2D.Dynamic;
                 b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;
             }
+            ReadPhysics(r,b,flags);
             if((flags&4)==0)continue;
             float temp=Wire.Number(r,1000000),numb=r.ReadByte()/255f;int state=r.ReadByte();
             float rot=r.ReadByte()/255f,acid=r.ReadByte()/255f,bleed=Wire.Number(r),flow=Wire.Number(r),internalLoss=Wire.Number(r);

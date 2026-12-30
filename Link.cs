@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.5.2")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public byte tint;public float zoom,pinDue;
@@ -64,6 +64,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(Global),"ClosePauseMenu","ResumeInput",Type.EmptyTypes);
             PatchVanilla();PatchEffects();PatchDevices();PatchEvents();
             hooks.Patch(AccessTools.Method(typeof(CirculationBehaviour),"Start"),null,new HarmonyMethod(typeof(Link),"CirculationStarted"));
+            Patch(typeof(PhysicalBehaviour),"OnCollisionEnter2D","Contact",new[]{typeof(Collision2D)});
             PatchBuilding();PatchChatKeys();
 
             Logger.LogInfo("PPGO ready. Multiplayer / game "+GameInfo.Version);
@@ -301,7 +302,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.5.2 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}

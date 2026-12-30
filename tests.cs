@@ -42,7 +42,7 @@ class ProtocolTests {
         foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View,Op.Undo,Op.Preview,Op.Share,Op.ModEvent,Op.Handoff,Op.Pin,Op.Cameras}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=28;
+            packet[2]=29;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
@@ -159,6 +159,13 @@ class ProtocolTests {
             missing[1]=fragments[1];Check(!Wire.Recover(missing,new byte[]{1,2}));
         }
         Reject(()=>Wire.Parity(new byte[][]{new byte[1200]}));
+        for(int i=0;i<324;i++){
+            int index=i;
+            var frame=Wire.Pack(Op.Frame,1,w=>{w.Write(1u);w.Write((ushort)index);w.Write((ushort)288);w.Write(new byte[1096]);});
+            using(var reader=new BinaryReader(new MemoryStream(frame))){
+                long token;Check(Wire.Header(reader,out token)==Op.Frame && reader.ReadUInt32()==1 && reader.ReadUInt16()==i && reader.ReadUInt16()==288);
+            }
+        }
         Console.WriteLine("Passed: "+checks);
     }
 }

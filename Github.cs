@@ -41,17 +41,32 @@ public static partial class Package {
                 response.Close();
                 // Only accept the exact tested DLL if GitHub limits the metadata request.
                 // A different latest build fails verification instead of downgrading the client.
-                info=new Info{tag_name="v0.5.2",assets=new[]{new Asset{
-                    name="PPGO.dll",size=257024,digest="sha256:8f8bee5587347ea593cb996c63af56a3c16c65cb70cbad0955a5e462b1dec811",
+                info=new Info{tag_name="v0.6.0",assets=new[]{new Asset{
+                    name="PPGO.dll",size=259072,digest="sha256:8a152c06889dabaf62766c23cad117168c87a7aaf1dae502fb6e1692e9f10ab4",
                     browser_download_url="https://github.com/turvev77/PlayLink/releases/latest/download/PPGO.dll"
                 }}};
             }
+            Version remote;
+            var floor=typeof(Package).Assembly.GetName().Version;
+            bool pinned=info==null || !Version.TryParse((info.tag_name??"").TrimStart('v').Split('-')[0],out remote) ||
+                remote<new Version(floor.Major,floor.Minor,floor.Build) || info.assets==null ||
+                info.assets.Any(x=>x.browser_download_url!=null && x.browser_download_url.Contains("/latest/download/"));
+            byte[] bytes;
+            if(pinned){
+                var archive=Fetch("https://raw.githubusercontent.com/turvev77/PlayLink/main/dist/PPGO-0.6.0-PPG-1.28.81.zip",8388608);
+                Require(Hash(new MemoryStream(archive))=="911F95B865EE546FB52705A64CF31C4FC89FAFCCCEF17C01361F8844D0853225","Контрольная сумма архива не совпадает.");
+                using(var bundle=new ZipArchive(new MemoryStream(archive),ZipArchiveMode.Read))
+                using(var input=bundle.GetEntry("PPGO/PPGO.dll").Open())
+                using(var copy=new MemoryStream()){input.CopyTo(copy);bytes=copy.ToArray();}
+                Require(Hash(new MemoryStream(bytes))=="8A152C06889DABAF62766C23CAD117168C87A7AAF1DAE502FB6E1692E9F10AB4","Контрольная сумма PPGO.dll не совпадает.");
+                Release="v0.6.0-alpha";
+            }else{
             Require(!info.draft && !info.prerelease && info.assets!=null,"Нет опубликованного релиза.");
             Asset a=info.assets.SingleOrDefault(x=>x.name=="PPGO.dll");
             Require(a!=null && a.size>0 && a.size<=8388608 && System.Text.RegularExpressions.Regex.IsMatch(a.browser_download_url,@"^https://github\.com/turvev77/[A-Za-z0-9._-]+/releases/(?:download/[^/]+|latest/download)/PPGO\.dll$"),"Нет подходящего PPGO.dll");
-            var bytes=Fetch(a.browser_download_url,8388608);
+            bytes=Fetch(a.browser_download_url,8388608);
             Require(bytes.Length==a.size && String.Equals(a.digest,"sha256:"+Hash(new MemoryStream(bytes)),StringComparison.OrdinalIgnoreCase),"Проверка SHA-256 не пройдена. Изменений нет.");
-            Release=info.tag_name;
+            Release=info.tag_name;}
             ms.Position=0;
             using(var zip=new ZipArchive(ms,ZipArchiveMode.Update,true))
             using(var dst=zip.CreateEntry(Mod.Replace('\\','/')).Open())dst.Write(bytes,0,bytes.Length);
