@@ -61,7 +61,7 @@ public sealed partial class Link {
         return false;
     }
     void RequestClear(Peer p){
-        if(!p.ready || Now<p.nextClear)return;
+        if(!p.ready || (discoverable && !p.delete) || Now<p.nextClear)return;
         var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
         if(!button)return;
         p.nextClear=Now+2;

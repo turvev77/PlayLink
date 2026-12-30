@@ -43,7 +43,7 @@ public sealed partial class Link {
                 room.Value.Leave();
             }catch(Exception e){Logger.LogWarning(e.Message);}
         }
-        room=null;excluded.Clear();startingScene=false;wanted=0;poll=0;
+        room=null;inheritedRoom=false;privateScene.Clear();excluded.Clear();startingScene=false;wanted=0;poll=0;
     }
     void RoomFailure(string message){
         status=message;
@@ -53,7 +53,7 @@ public sealed partial class Link {
         if(Active||request!=null||room.HasValue)return;
         if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){RoomFailure("Steam недоступен");return;}
         requestDeadline=Now+25;creating=true;status="Создаём комнату Steam…";Trace("create lobby");
-        request=SteamMatchmaking.CreateLobbyAsync(4);
+        request=SteamMatchmaking.CreateLobbyAsync(Capacity);
     }
     void JoinRoom(ulong id){
         if(id==0 || Active || request!=null || room.HasValue)return;
@@ -68,6 +68,7 @@ public sealed partial class Link {
         return 0;
     }
     void RoomUpdate(){
+        FinishBrowse();
         if(request!=null && !request.IsCompleted && Now>=requestDeadline){CancelRequest("Steam не ответил. Попробуйте ещё раз.");RoomFailure(status);}
         if(!SteamClient.IsValid)return;
         if(request==null || !request.IsCompleted)FinishCancelled();
@@ -89,7 +90,7 @@ public sealed partial class Link {
             }
             room=done.Result;var l=room.Value;
             if(creating){
-                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !l.SetFriendsOnly() || !l.SetData("ppgo",Wire.LobbyVersion) ||
+                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !(discoverable?l.SetPublic():l.SetFriendsOnly()) || !l.SetData("access",discoverable?"public":"friends") || !l.SetData("title",Wire.Clean(MapLoaderBehaviour.CurrentMap.name,48)) || !l.SetData("ppgo",Wire.LobbyVersion) ||
                     !PublishMods(l) || !l.SetData("map",MapKey(MapLoaderBehaviour.CurrentMap)) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
@@ -98,8 +99,9 @@ public sealed partial class Link {
                 status="Комната для друзей открыта";Trace("friends lobby ready");
             }else{
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
-                if( !l.Owner.IsFriend || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.4.4");LeaveRoom();return;
+                discoverable=l.GetData("access")=="public";
+                if((!discoverable && !l.Owner.IsFriend) || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
+                    RoomFailure("Нужен друг с PPGO 0.5.0");LeaveRoom();return;
                 }
                 if(!CheckMods(l)){LeaveRoom();tab=0;return;}
                 Trace("joined lobby");tab=0;
@@ -122,11 +124,12 @@ public sealed partial class Link {
             return;
         }
         if(Now<poll)return;poll=Now+1;
+        ChangeOwner(lobby);if(!room.HasValue)return;
         if(host){
             var members=lobby.Members.ToArray();
-            foreach(var f in members)if(f.Id.Value!=SteamClient.SteamId.Value && f.IsFriend && !excluded.Contains(f.Id.Value) && !peers.Any(p=>p.id==f.Id.Value))Add(f);
+            foreach(var f in members)if(f.Id.Value!=SteamClient.SteamId.Value && (discoverable || f.IsFriend || inheritedRoom) && !excluded.Contains(f.Id.Value) && !peers.Any(p=>p.id==f.Id.Value))Add(f);
             foreach(var p in peers.ToArray())if(!members.Any(x=>x.Id.Value==p.id))Remove(p,"Игрок вышел из комнаты",false);
-        }else if(Guest && lobby.Owner.Id.Value!=peers[0].id)Remove(peers[0],"Хост закрыл комнату",false);
+        }
     }
 }
 }

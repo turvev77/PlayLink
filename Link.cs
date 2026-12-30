@@ -8,9 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.4.4")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.5.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
+        public int retries;public float handoff;
         public float modWindow;public int modCount;
         public readonly List<IUndoableAction> undo=new List<IUndoableAction>();public float previewDue,nextShare;public List<int> share;public int shareTotal;
         public Vector2 viewCenter,viewHalf;
@@ -101,10 +102,10 @@ public sealed partial class Link : BaseUnityPlugin {
         if(value && !blocked && Global.main){blocked=Global.main;blocked.AddUiBlocker();}
     }
     void Add(Friend f){
-        if(peers.Count>=3 || peers.Any(x=>x.id==f.Id.Value))return;
+        if(peers.Count>=Capacity-1 || peers.Any(x=>x.id==f.Id.Value))return;
         scene=Global.main;
         if(!host){clearedFlight=0;skippedTicks=recoveredTicks=0;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;}
-        var p=new Peer{id=f.Id,name=Wire.Clean(f.Name,24),seen=Now,challenge=Token()};
+        var p=new Peer{edit=!host || !discoverable,spawn=!host || !discoverable,id=f.Id,name=Wire.Clean(f.Name,24),seen=Now,challenge=Token()};
         peers.Add(p);
         SteamNetworkingUtils.InitRelayNetworkAccess();
         Trace("start "+(host?"host":"guest")+" map="+Match+" relay="+SteamNetworkingUtils.Status);
@@ -294,9 +295,10 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>6 && Now>=p.nextSync){
                     p.nextSync=Now+5;Trace("no updates; requesting fresh snapshot");Send(p,Op.Sync);
                 }
-                if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:120)){
+                if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
+                if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.4.4 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.5.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -366,7 +368,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Offer(p,Wire.Str(r,128));return;
         }
         if(!host && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
-            p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
+            p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
         if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;
@@ -400,6 +402,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 return;
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;
             case Op.Pong:SamplePing(p,Now-r.ReadSingle());return;
+            case Op.Handoff:Handoff(p,r);return;
             case Op.ModEvent:ReadModMessage(p,r);return;
             case Op.Preview:ReadPreview(p,r);return;
             case Op.Share:ReadSelection(p,r);return;

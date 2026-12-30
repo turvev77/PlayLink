@@ -37,7 +37,7 @@ public sealed partial class Link {
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
                     w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)));
                     w.Write(Safe(machine?machine.Health:0,1000000));
-                    w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:0)));
+                    w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:b.rb.bodyType==RigidbodyType2D.Kinematic?16:0)));
                     if(l){
                         var skin=l.SkinMaterialHandler;var blood=l.CirculationBehaviour;var person=l.Person;
                         w.Write(Safe(l.InternalTemperature,1000000));Unit(w,l.Numbness);
@@ -121,6 +121,7 @@ public sealed partial class Link {
                     else SetMachine(b,damaged,mhp);
                 }
                 if(b.destruct)b.destruct.broken=(flags&2)!=0;
+                b.originalType=(flags&8)!=0?RigidbodyType2D.Static:(flags&16)!=0?RigidbodyType2D.Kinematic:RigidbodyType2D.Dynamic;
                 b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;
             }
             if((flags&4)==0)continue;

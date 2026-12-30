@@ -15,7 +15,7 @@ public sealed partial class Link {
     readonly Dictionary<ulong,Peer> otherPlayers=new Dictionary<ulong,Peer>();
     void SharePointers(){
         foreach(var viewer in peers)if(viewer.ready){
-            var others=peers.Where(p=>p!=viewer && p.ready && p.cursorSeq!=0 && Now-p.lastPointer<1).Take(2).ToArray();
+            var others=peers.Where(p=>p!=viewer && p.ready && p.cursorSeq!=0 && Now-p.lastPointer<1).Take(Capacity-2).ToArray();
             if(others.Length==0)continue;
             Send(viewer,Op.Pointers,w=>{
                 w.Write((byte)others.Length);
@@ -27,12 +27,12 @@ public sealed partial class Link {
     }
     void ReceivePointers(System.IO.BinaryReader r){
         foreach(var key in otherPlayers.Where(x=>Now-x.Value.lastPointer>1).Select(x=>x.Key).ToArray())otherPlayers.Remove(key);
-        int n=r.ReadByte();if(n>2)return;
+        int n=r.ReadByte();if(n>Capacity-2)return;
         for(int i=0;i<n;i++){
             ulong id=r.ReadUInt64();string name=Wire.Clean(Wire.Str(r,24),24);
             uint seq=r.ReadUInt32();var pos=ReadPos(r);Peer p;
             if(!otherPlayers.TryGetValue(id,out p)){
-                if(otherPlayers.Count>=2)continue;
+                if(otherPlayers.Count>=Capacity-2)continue;
                 otherPlayers[id]=p=new Peer{id=id,name=name};
             }
             if(!Wire.Newer(p.cursorSeq,seq))continue;

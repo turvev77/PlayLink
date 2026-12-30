@@ -120,10 +120,10 @@ public sealed partial class Link {
         if(!Active){
             if(tab==4){RequiredMods();return;}
             if(conflicts.Count>0)Choice("required mods",()=>Go(4));
-            Choice("host game",()=>{
-                if(inPause){CreateRoom();BuildPage();}
-                else{CloseNetwork();play.onClick.Invoke();pickingMap=true;}
-            });
+            if(tab==5){ServerPage();return;}
+            if(tab==6){Choice("friends only",()=>StartRoom(false));Choice("public",()=>StartRoom(true));BackRow();return;}
+            Choice("host game",()=>Go(6));
+            Choice("public games",Browse);
             Choice("join game",()=>Go(1));BackRow();return;
         }
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
@@ -133,15 +133,18 @@ public sealed partial class Link {
             Choice("edit: "+(p.edit?"on":"off"),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});
             Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
             Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
+            if(p.ready)Choice("transfer host",()=>Transfer(p));
             Choice("kick",()=>{excluded.Add(p.id);Remove(p,"Player removed");Go(0);});
             BackRow();return;
         }
         if(host){
             Choice(Wire.Clean(SteamClient.Name,18)+" · host",null);
-            foreach(var p in peers.ToArray()){
+            if(listPage*4>=peers.Count)listPage=0;
+            foreach(var p in peers.Skip(listPage*4).Take(4).ToArray()){
                 var player=p;
                 PlayerRow(player,()=>{selectedPeer=player;Go(3);});
             }
+            if(peers.Count>4)Choice(listPage==0?"more players":"previous players",()=>{listPage=1-listPage;BuildPage();});
             SeparateRoster();
             Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
         }else if(Guest){

@@ -8,6 +8,8 @@ using UnityEngine.EventSystems;
 namespace PPGO {
 public sealed partial class Link {
     class Part {
+        public RigidbodyType2D originalType;
+        public Vector2 lastVelocity;public float lastSpin;
         public byte[] marks;
         public bool marksDirty;
         public Rigidbody2D rb;
@@ -87,7 +89,7 @@ public sealed partial class Link {
         world.Add(id,item);RememberBodies(item);BindDevices(item);
         if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
-        else foreach(var b in bodies){b.bodyType=RigidbodyType2D.Kinematic;b.simulated=true;}
+        else foreach(var b in item.parts){b.originalType=b.rb.bodyType;b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;}
         return true;
     }
     void Forget(Item item){
@@ -121,7 +123,7 @@ public sealed partial class Link {
         try{
         foreach(var o in CatalogBehaviour.SpawnedGameObjects){
             if(world.Count>=Wire.MaxObjects || count>=Wire.MaxBodies)break;
-            if(!o || tracked.Contains(o))continue;
+            if(!o || tracked.Contains(o) || privateScene.Contains(o))continue;
             if(!batch){All(Op.Blueprint,w=>w.Write(true));batch=true;}
             var si=o.GetComponents<SerialiseInstructions>().LastOrDefault(x=>x.OriginalSpawnableAsset);
             if(si && si.OriginalSpawnableAsset && Allowed(si.OriginalSpawnableAsset.name,true)==si.OriginalSpawnableAsset && InitialiseMod(o,si.OriginalSpawnableAsset))
@@ -310,6 +312,10 @@ public sealed partial class Link {
             if(gap>.005f && gap<.5f)b.spacing=b.spacing>0?Mathf.Lerp(b.spacing,gap,.3f):gap;
             b.duration=first || (b.blendOrigin-pos).sqrMagnitude>400?0:
                 Wire.BlendSeconds(b.spacing>0?b.spacing:.04f,peers[0].jitter);
+            if(!first && gap>.005f && gap<.4f){
+                b.lastVelocity=Vector2.ClampMagnitude((pos-b.pos)/gap,150);
+                b.lastSpin=Mathf.Clamp(Mathf.DeltaAngle(b.angle,rot)/gap,-1000,1000);
+            }else{b.lastVelocity=Vector2.zero;b.lastSpin=0;}
             b.received=time;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(!status)continue;
