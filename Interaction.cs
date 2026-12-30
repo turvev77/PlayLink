@@ -7,7 +7,7 @@ using UnityEngine;
 namespace PPGO {
 public sealed partial class Link {
     readonly Dictionary<uint,byte[][]> pendingFrames=new Dictionary<uint,byte[][]>();
-    readonly Dictionary<uint,byte[]> repair=new Dictionary<uint,byte[]>();
+    readonly Dictionary<uint,byte[][]> repair=new Dictionary<uint,byte[][]>();
     int recoveredTicks,skippedTicks;
     void DiscardFrame(uint n){
         if(pendingFrames.Remove(n))skippedTicks++;
@@ -16,7 +16,7 @@ public sealed partial class Link {
     uint lastApplied;
     void CollectFrame(BinaryReader r){
         uint n=r.ReadUInt32();int j=r.ReadByte(),total=r.ReadByte();
-        if(total==0 || j>total || total>64 || !Wire.Newer(lastApplied,n))return;
+        if(total==0 || j>=total+Wire.Groups(total) || total>64 || !Wire.Newer(lastApplied,n))return;
         byte[][] slots;
         if(!pendingFrames.TryGetValue(n,out slots)){
             if(pendingFrames.Count>=4)DiscardFrame(pendingFrames.Keys.OrderBy(x=>unchecked(x-lastApplied)).First());
@@ -24,10 +24,14 @@ public sealed partial class Link {
         }
         if(slots.Length!=total)return;
         var partData=r.ReadBytes((int)(r.BaseStream.Length-r.BaseStream.Position));
-        if(j==total)repair[n]=partData;else slots[j]=partData;
+        if(j>=total){
+            byte[][] parity;
+            if(!repair.TryGetValue(n,out parity))repair[n]=parity=new byte[Wire.Groups(total)][];
+            parity[j-total]=partData;
+        }else slots[j]=partData;
         if(slots.Any(x=>x==null)){
-            byte[] extra;
-            if(!repair.TryGetValue(n,out extra) || !Wire.Recover(slots,extra))return;
+            byte[][] extra;
+            if(!repair.TryGetValue(n,out extra) || !Wire.Restore(slots,extra))return;
             recoveredTicks++;
         }
         foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf)))Pose(n,part);

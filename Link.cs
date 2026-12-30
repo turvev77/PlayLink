@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.3")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.3.4")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
@@ -24,7 +24,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public PhysicalBehaviour usingBody;public float useUntil,nextClear;
         public bool ready,edit=true,spawn=true,delete;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
-        public Rigidbody2D held;public HingeJoint2D grip;public Rigidbody2D hand;public bool holdingAngle;public float turn,clockAt,nextGreeting;public int missingChecks;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
+        public Rigidbody2D held;public HingeJoint2D grip;public Rigidbody2D hand;public bool holdingAngle;public float turn,clockAt,nextGreeting;public int missingChecks,wireChecks;public float nextInventory;public HashSet<int> inventory;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
     }
     readonly List<Peer> peers=new List<Peer>();
     static Link self;
@@ -234,11 +234,11 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.3 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.3.4 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();
-            if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)All(Op.Heart,w=>{w.Write(world.Count);w.Write(cables.Count);});else All(Op.Heart);}
+            if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)Heartbeat();else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
@@ -301,12 +301,13 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Bye:Remove(p,"Игрок отключился",false);return;
             case Op.Heart:
                 if(!host && r.BaseStream.Position<r.BaseStream.Length){
-                    int objects=r.ReadInt32(),links=r.ReadInt32();
-                    bool missing=objects!=world.Count || links!=cables.Count || world.Values.Any(x=>!x.root) || cables.Values.Any(c=>!c || !c.untypedJoint);
+                    int objects=r.ReadInt32(),wireCount=r.ReadInt32();uint summary=r.ReadUInt32();
+                    bool missing=objects!=world.Count || world.Values.Any(x=>!x.root);
+                    if(!missing)CheckWires(p,wireCount,summary);
                     p.missingChecks=missing?p.missingChecks+1:0;
                     if(p.missingChecks>=3 && Now>=p.nextSync){
                         p.missingChecks=0;p.nextSync=Now+15;
-                        Trace("snapshot mismatch objects="+world.Count+"/"+objects+" wires="+cables.Count+"/"+links);
+                        Trace("snapshot mismatch objects="+world.Count+"/"+objects+" wires="+cables.Count+"/"+wireCount);
                         Send(p,Op.Sync);
                     }
                 }
@@ -340,6 +341,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 return;
             }
+            if(op==Op.Inventory){ReadInventory(p,r);return;}
             if(op==Op.Blueprint){ReadBuild(p,r);return;}
             if(op==Op.Sync){if(Now>=p.nextSync)Sync(p);return;}
             if(++p.actions>64){p.drops++;return;}

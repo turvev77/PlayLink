@@ -20,7 +20,7 @@ public sealed partial class Link {
         public float networkTemp;
         public DamagableMachineryBehaviour machine;
         public DestroyableBehaviour destruct;
-        public bool hadWounds,previousAlive;
+        public bool hadWounds,previousAlive,settling,recheckStatus,receivedStatus;
         public float detailDue,woundDue;
         public byte[] lastDetails;
         public Vector4[] lastPoints;
@@ -82,14 +82,14 @@ public sealed partial class Link {
         if(bodies.Length==0 || bodies.Length>128 || count+bodies.Length>Wire.MaxBodies || world.Count>=Wire.MaxObjects)return false;
         var item=new Item{fx=Effects.Cache(obj),id=id,root=obj,asset=name,parts=bodies.Select(b=>new Part{rb=b,
             machine=b.GetComponent<DamagableMachineryBehaviour>(),destruct=b.GetComponent<DestroyableBehaviour>(),phys=b.GetComponent<PhysicalBehaviour>(),limb=b.GetComponent<LimbBehaviour>()}).ToArray()};
-        world.Add(id,item);BindDevices(item);
+        world.Add(id,item);RememberBodies(item);BindDevices(item);
         if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
         else foreach(var b in bodies){b.bodyType=RigidbodyType2D.Kinematic;b.simulated=true;}
         return true;
     }
     void Forget(Item item){
-        DetachDevices(item);tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
+        ForgetBodies(item);DetachDevices(item);tracked.Remove(item.root);world.Remove(item.id);count-=item.parts.Length;
         if(!host){
             foreach(var part in item.parts)if(part.rb && (!item.root || !part.rb.transform.IsChildOf(item.root.transform)))Destroy(part.rb.gameObject);
             if(item.root)Destroy(item.root);
@@ -130,7 +130,7 @@ public sealed partial class Link {
     }
     void Sync(Peer p){
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
-        p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
+        p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();p.inventory=null;clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         SyncVisuals(p);
         foreach(var item in world.Values){if(!item.root)continue;Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
                 var bytes=item.parts[i].marks;int slot=i;
@@ -161,7 +161,10 @@ public sealed partial class Link {
                     bool status=alive && (vital || Now>=b.statusDue);
                     bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
                     if(still && b.resend>Now && !status)continue;
-                    b.resend=Now+(still?RefreshInterval(item.id,i):.20f);b.previousAlive=alive;
+                    if(!still){b.settling=true;b.resend=Now+.18f;}
+                    else if(b.settling){b.settling=false;b.resend=Now+.45f;}
+                    else b.resend=Now+RefreshInterval(item.id,i);
+                    b.previousAlive=alive;
                     if(stream.Length==0 || lastId!=item.id){w.Write((byte)255);w.Write(item.id);lastId=item.id;}
                     w.Write((byte)i);
                     w.Write((byte)((alive?1:0)|(status?2:0)|(fire?4:0)));
@@ -171,7 +174,8 @@ public sealed partial class Link {
                         w.Write((ushort)Mathf.RoundToInt(Mathf.Repeat(b.angle,360)*(65536f/360f)));
                         if(status){
                             b.lastHP=hp;b.lastTemp=temp;b.lastCharge=charge;b.lastFire=fire;
-                            b.statusDue=Now+(vital?.28f:RefreshInterval(item.id,i));
+                            b.statusDue=Now+(vital?.22f:b.recheckStatus?.48f:RefreshInterval(item.id,i));
+                            b.recheckStatus=vital;
                             w.Write(Safe(temp,1000000));w.Write(Safe(charge,1000000));w.Write(Safe(hp,1000000));
                         }
                     }
@@ -180,9 +184,9 @@ public sealed partial class Link {
             }
             if(stream.Length>0)Flush(stream);
             for(int j=0;j<chunks.Count;j++)All(Op.Frame,outgoing=>{outgoing.Write(frame);outgoing.Write((byte)j);outgoing.Write((byte)chunks.Count);outgoing.Write(chunks[j]);},true);
-            if(chunks.Count>=3){
-                var extra=Wire.Parity(chunks);
-                All(Op.Frame,x=>{x.Write(frame);x.Write((byte)chunks.Count);x.Write((byte)chunks.Count);x.Write(extra);},true);
+            for(int group=0;group<Wire.Groups(chunks.Count);group++){
+                var extra=Wire.Parity(Wire.Stripe(chunks,group));
+                All(Op.Frame,x=>{x.Write(frame);x.Write((byte)(chunks.Count+group));x.Write((byte)chunks.Count);x.Write(extra);},true);
             }
         }
     }
@@ -253,7 +257,7 @@ public sealed partial class Link {
             b.received=Now;b.pos=pos;b.angle=rot;
             if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
             if(!status)continue;
-            b.networkTemp=temp;
+            b.receivedStatus=true;b.networkTemp=temp;
             if(b.limb)b.limb.Health=hp;
             if(b.phys){
                 b.phys.Temperature=temp;b.phys.Charge=charge;
@@ -268,7 +272,7 @@ public sealed partial class Link {
             float f=1-Mathf.Exp(-48*Time.unscaledDeltaTime);
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
                 var t=b.rb.transform;Vector2 from=t.position;
-                if(b.phys)b.phys.Temperature=b.networkTemp;
+                if(b.phys && b.receivedStatus)b.phys.Temperature=b.networkTemp;
                 var pos=Vector2.Lerp(from,b.pos,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }

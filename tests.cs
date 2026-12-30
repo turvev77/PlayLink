@@ -14,10 +14,10 @@ class ProtocolTests {
     static void Main(){
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=17;
+            packet[2]=18;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
@@ -32,6 +32,18 @@ class ProtocolTests {
         Reject(()=>Wire.Expand(Reader(zip),1151));
         Reject(()=>Wire.Expand(Reader(zip),1099));
         Reject(()=>Wire.Expand(Reader(zip),1101));
+        Check(Wire.IdSummary(new[]{10,20,30})==Wire.IdSummary(new[]{30,10,20}));
+        Check(Wire.IdSummary(new[]{10,20,30})!=Wire.IdSummary(new[]{10,20,31}));
+        for(int count=3;count<=64;count++){
+            var items=Enumerable.Range(0,count).Select(j=>Enumerable.Repeat((byte)(j+1),17+j).ToArray()).ToArray();
+            int stripes=Wire.Groups(count);
+            var fec=Enumerable.Range(0,stripes).Select(j=>Wire.Parity(Wire.Stripe(items,j))).ToArray();
+            var loss=items.ToArray();
+            for(int j=0;j<stripes;j++)loss[j+1]=null;
+            Check(Wire.Restore(loss,fec) && items.Zip(loss,(a,b)=>a.SequenceEqual(b)).All(x=>x));
+            loss[0]=loss[stripes]=null;
+            Check(!Wire.Restore(loss,fec));
+        }
         var batch=Wire.Pack(Op.Holes,1,w=>w.Write(new byte[45*25]));
         Check(batch.Length==1137);
         Reject(()=>Wire.Pack(Op.Holes,1,w=>w.Write(new byte[46*25])));

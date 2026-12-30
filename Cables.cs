@@ -92,9 +92,9 @@ public sealed partial class Link {
     }
     bool Address(Rigidbody2D body,out int id,out int i){
         id=i=0;if(!body)return true;
-        foreach(var item in world.Values)for(int j=0;j<item.parts.Length;j++)
-            if(item.parts[j].rb==body){id=item.id;i=j;return true;}
-        return false;
+        BodyAddress found;
+        if(!addresses.TryGetValue(body,out found))return false;
+        id=found.id;i=found.slot;return true;
     }
     static bool FixedInput(ToolBehaviour __instance,AnchoredJoint2D __0,Vector2 __1){
         return JointRequest(__instance,__0,__0.connectedBody?(Vector2)__0.connectedBody.transform.InverseTransformPoint(__1):__1);
@@ -177,7 +177,7 @@ public sealed partial class Link {
     void PublishLinks(){
         links.Clear();
         foreach(var link in FindObjectsOfType<LinkDeviceBehaviour>()){
-            if(links.Count>=512)break;
+            if(links.Count>=MaxLinks)break;
             if(!(link is ActivationLinkBehaviour || link is PhaseLinkBehaviour))continue;
             int key=link.GetInstanceID();
             var data=EncodeLink(key,link is ActivationLinkBehaviour,link.GetComponent<PhysicalBehaviour>(),link.Other,link.LocalOffset,link.OtherLocalOffset);
@@ -194,7 +194,7 @@ public sealed partial class Link {
         foreach(var j in kinds.Keys.Where(x=>!x).ToArray())kinds.Remove(j);
         cables.Clear();
         foreach(var c in FindObjectsOfType<WireBehaviour>()){
-            if(cables.Count>=512)break;
+            if(cables.Count>=MaxCables)break;
             if(!c.untypedJoint)continue;
             int kind=Kind(c),key=c.GetInstanceID();if(kind<0)continue;
             var data=EncodeJoint(key,kind,c.untypedJoint,c);if(data==null)continue;
@@ -219,15 +219,15 @@ public sealed partial class Link {
         int key=r.ReadInt32();WireBehaviour prior;cables.TryGetValue(key,out prior);
         if(!r.ReadBoolean()){
             LinkDeviceBehaviour link;
-            if(links.TryGetValue(key,out link) && link && (sender==null || sender.delete)){Destroy(link);links.Remove(key);}
-            if(prior && (sender==null || sender.delete)){Destroy(prior);cables.Remove(key);}
+            if(links.TryGetValue(key,out link) && (sender==null || sender.delete)){if(link)Destroy(link);links.Remove(key);}
+            if(sender==null || sender.delete){if(prior)Destroy(prior);cables.Remove(key);}
             return;
         }
-        int k=r.ReadByte();if(k>23 || (sender!=null && (key!=0 || cables.Count>=512)))return;
+        int k=r.ReadByte();if(k>23 || (sender!=null && (key!=0 || (k<22 && cables.Count>=MaxCables))))return;
         var a=ResolveBody(r.ReadInt32(),r.ReadByte());var anchor=ReadPos(r);
         int target=r.ReadInt32();var b=ResolveBody(target,r.ReadByte());var end=ReadPos(r);
         if(k>=22){
-            if(!a || !b || a==b || (sender!=null && (key!=0 || links.Count>=512)))return;
+            if(!a || !b || a==b || (sender!=null && (key!=0 || links.Count>=MaxLinks)))return;
             var first=a.GetComponent<PhysicalBehaviour>();var second=b.GetComponent<PhysicalBehaviour>();
             if(sender!=null && (!first.Selectable || !second.Selectable ||
                 (a.ClosestPoint(a.transform.TransformPoint(anchor))-(Vector2)a.transform.TransformPoint(anchor)).sqrMagnitude>1 ||
@@ -299,4 +299,3 @@ public sealed partial class Link {
     }
 }
 }
-

@@ -2,13 +2,36 @@ using System;
 using System.IO;
 using System.Text;
 namespace PPGO {
-internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed }
+internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory }
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=1024, MaxBodies=1536;
-    internal const byte Version=18;
+    internal const byte Version=19;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
-    // One extra datagram protects a complete physics tick from a single lost fragment.
+    // Adjacent fragments use different recovery groups to tolerate bursts of loss.
+    internal static int Groups(int total){return total<3?0:(total+7)/8;}
+    internal static byte[][] Stripe(System.Collections.Generic.IList<byte[]> parts,int group){
+        int stride=Groups(parts.Count);
+        if(group<0 || group>=stride)throw new InvalidDataException();
+        var result=new byte[(parts.Count-group+stride-1)/stride][];
+        for(int i=group;i<parts.Count;i+=stride)result[i/stride]=parts[i];
+        return result;
+    }
+    internal static bool Restore(byte[][] slots,byte[][] parity){
+        int groups=Groups(slots.Length);
+        if(groups==0 || parity==null || parity.Length!=groups)return false;
+        for(int group=0;group<groups;group++){
+            int lost=-1;
+            for(int i=group;i<slots.Length;i+=groups)if(slots[i]==null){
+                if(lost>=0)return false;lost=i;
+            }
+            if(lost<0)continue;
+            var parts=Stripe(slots,group);
+            if(!Recover(parts,parity[group]))return false;
+            slots[lost]=parts[lost/groups];
+        }
+        return true;
+    }
     internal static byte[] Parity(System.Collections.Generic.IList<byte[]> fragments){
         int max=0;
         foreach(var f in fragments)if(f!=null)max=Math.Max(max,f.Length);
@@ -60,7 +83,7 @@ internal static class Wire {
     internal static Op Header(BinaryReader r,out long key) {
         if(r.BaseStream.Length>MaxPacket || r.ReadUInt16()!=0x4C50 || r.ReadByte()!=Version) throw new InvalidDataException();
         var op=(Op)r.ReadByte(); key=r.ReadInt64();
-        if(op>Op.Packed) throw new InvalidDataException();
+        if(op>Op.Inventory) throw new InvalidDataException();
         return op;
     }
     // Signed 24-bit world coordinates at 1/512 of a game unit.
@@ -107,6 +130,17 @@ internal static class Wire {
         string s=r.ReadString();
         if(s.Length>limit) throw new InvalidDataException();
         return s;
+    }
+    internal static uint IdSummary(System.Collections.Generic.IEnumerable<int> ids){
+        unchecked{
+            uint sum=0;
+            foreach(int id in ids){
+                uint v=(uint)id;
+                v^=v>>16;v*=0x7feb352dU;v^=v>>15;
+                sum+=v;
+            }
+            return sum;
+        }
     }
     internal static bool Newer(uint current,uint incoming) {
         return unchecked((int)(incoming-current))>0;
