@@ -39,10 +39,10 @@ class ProtocolTests {
         }
         var bytes=Wire.Pack(Op.Chat,123,w=>w.Write("Привет!"));
         long key;
-        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View,Op.Undo,Op.Preview,Op.Share,Op.ModEvent,Op.Handoff}){
+        foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View,Op.Undo,Op.Preview,Op.Share,Op.ModEvent,Op.Handoff,Op.Pin,Op.Cameras}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=27;
+            packet[2]=28;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){

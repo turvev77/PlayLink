@@ -8,9 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.5.1")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.5.2")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
+        public byte tint;public float zoom,pinDue;
         public bool clear=true,spectating,savedEdit,savedSpawn,savedDelete,savedClear;
         public int limit=Wire.MaxObjects,maxBytes=Wire.MaxBuildBytes;
         public int retries;public float handoff;
@@ -114,7 +115,7 @@ public sealed partial class Link : BaseUnityPlugin {
         status="Ожидание второго игрока…";
     }
     void Remove(Peer p,string reason,bool send=true){
-        sketches.Remove(p.id);
+        sketches.Remove(p.id);if(following==p)following=null;
         if(!peers.Contains(p))return;
         if(SteamClient.IsValid){
             try{
@@ -300,17 +301,18 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.5.1 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.5.2 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(scene && (host || (Guest && peers[0].ready)))PublishPreview();
+            if(host || (Guest && peers[0].ready))SocialTick();
             if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)Heartbeat();else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
                 if(!Valid(v))v=Vector2.zero;
-                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(drag);w.Write(turnInput);w.Write(usingKey);},true);
+                All(Op.Cursor,w=>{w.Write(cursorSeq);WritePos(w,v);w.Write(myColor);w.Write(drag);w.Write(turnInput);w.Write(usingKey);},true);
                 if(host && peers.Count>1)SharePointers();
             }
             if(host && peers.Any(q=>q.ready)){
@@ -411,9 +413,11 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.View:if(host)ReadView(p,r);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
             case Op.Pointers:if(!host)ReceivePointers(r);return;
+            case Op.Pin:ReadPin(p,r);return;
+            case Op.Cameras:if(!host)ReceiveViews(p,r);return;
             case Op.Cursor:
                 uint seq=r.ReadUInt32(); if(!Wire.Newer(p.cursorSeq,seq))return;
-                Vector2 next=ReadPos(r);
+                Vector2 next=ReadPos(r);p.tint=r.ReadByte();
                 p.origin=p.cursorSeq==0 || Now-p.lastPointer>0.5f?next:CursorAt(p);
                 p.blendTime=Mathf.Clamp(Now-p.lastPointer,0.018f,0.062f);
                 p.cursorSeq=seq;p.pointer=next;p.lastPointer=Now;

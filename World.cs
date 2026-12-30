@@ -102,7 +102,7 @@ public sealed partial class Link {
         }
     }
     void ClearWorld(){
-        sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
+        pins.Clear();following=null;sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
@@ -332,6 +332,7 @@ public sealed partial class Link {
     }
     void LateUpdate(){
         FinishChatFrame();
+        if(Active && following!=null && scene && !scene.GetPausedMenu())Focus(following,true);
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             float time=Now;

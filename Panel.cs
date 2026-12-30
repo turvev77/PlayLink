@@ -8,7 +8,7 @@ public sealed partial class Link {
     
     Friend[] friends=new Friend[0];
 
-    void Log(string s){if(Global.main)NotificationControllerBehaviour.Show(Wire.Clean(s,150));}
+    void Log(string s){if(Active)History("· "+Wire.Clean(s,150));if(Global.main)NotificationControllerBehaviour.Show(Wire.Clean(s,150));}
     void Refresh(){
         friends=SteamClient.IsValid ? SteamFriends.GetFriends().Where(f=>f.IsOnline).OrderByDescending(f=>f.IsPlayingThisGame).ToArray():new Friend[0];
     }
@@ -20,7 +20,7 @@ public sealed partial class Link {
             Send(viewer,Op.Pointers,w=>{
                 w.Write((byte)others.Length);
                 foreach(var other in others){
-                    w.Write(other.id);w.Write(other.name);w.Write(other.cursorSeq);WritePos(w,other.pointer);
+                    w.Write(other.id);w.Write(other.name);w.Write(other.cursorSeq);WritePos(w,other.pointer);w.Write(other.tint);
                 }
             },true);
         }
@@ -30,7 +30,7 @@ public sealed partial class Link {
         int n=r.ReadByte();if(n>Capacity-2)return;
         for(int i=0;i<n;i++){
             ulong id=r.ReadUInt64();string name=Wire.Clean(Wire.Str(r,24),24);
-            uint seq=r.ReadUInt32();var pos=ReadPos(r);Peer p;
+            uint seq=r.ReadUInt32();var pos=ReadPos(r);byte tint=r.ReadByte();Peer p;
             if(!otherPlayers.TryGetValue(id,out p)){
                 if(otherPlayers.Count>=Capacity-2)continue;
                 otherPlayers[id]=p=new Peer{id=id,name=name};
@@ -38,7 +38,7 @@ public sealed partial class Link {
             if(!Wire.Newer(p.cursorSeq,seq))continue;
             p.origin=p.cursorSeq==0?pos:CursorAt(p);
             p.blendTime=Mathf.Clamp(Now-p.lastPointer,.02f,.08f);
-            p.pointer=pos;p.lastPointer=Now;p.cursorSeq=seq;
+            p.tint=tint;p.pointer=pos;p.lastPointer=Now;p.cursorSeq=seq;
         }
     }
     Texture2D pointerIcon;
@@ -67,7 +67,7 @@ public sealed partial class Link {
     void DrawPointer(Peer p,Color color){
         if(p.cursorSeq==0 || Now-p.lastPointer>=1)return;
         var v=scene.camera.WorldToScreenPoint(CursorAt(p));
-        if(v.z<0 || v.x<0 || v.y<0 || v.x>Screen.width || v.y>Screen.height)return;
+        if(v.z<0 || v.x<0 || v.y<0 || v.x>Screen.width || v.y>Screen.height){if(v.z>=0 && Event.current.type==EventType.Repaint)Direction(new Vector2(v.x,Screen.height-v.y),color);return;}
         if(!pointerIcon)pointerIcon=MakePointer();
         float x=Mathf.Round(v.x),y=Mathf.Round(Screen.height-v.y);
         float scale=Mathf.Clamp(Screen.height/1440f,.88f,1.65f);
@@ -85,10 +85,10 @@ public sealed partial class Link {
     }
     void OnGUI(){
         if(!Active || !scene || !scene.camera || open || scene.GetPausedMenu())return;
-        int n=0;
+        DrawPins();
         DrawConnection();if(scene)DrawBuilding();
-        foreach(var p in peers)if(p.ready)DrawPointer(p,n++==0?Color.cyan:Color.white);
-        foreach(var p in otherPlayers.Values)DrawPointer(p,n++==1?Color.green:Color.yellow);
+        foreach(var p in peers)if(p.ready)DrawPointer(p,palette[p.tint%palette.Length]);
+        foreach(var p in otherPlayers.Values)DrawPointer(p,palette[p.tint%palette.Length]);
 
     }
 }

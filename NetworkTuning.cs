@@ -17,7 +17,7 @@ public sealed partial class Link {
     void ReadView(Peer p,System.IO.BinaryReader r){
         Vector2 center=ReadPos(r);float x=Wire.Number(r),y=Wire.Number(r);
         if(x<=0 || y<=0)return;
-        p.viewCenter=center;p.viewHalf=new Vector2(x*1.15f+3,y*1.15f+3);
+        p.zoom=y;p.viewCenter=center;p.viewHalf=new Vector2(x*1.15f+3,y*1.15f+3);
         p.viewExpires=Now+1.5f;
     }
     // A shared frame must keep connected parts together. Use the union of viewers.
