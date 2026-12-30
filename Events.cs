@@ -69,6 +69,7 @@ public sealed partial class Link {
     }
     void AnnounceClear(){
         foreach(var p in peers){p.usingBody=null;Release(p);p.build=null;p.sentWires.Clear();}
+        hostHoles.Clear();activeVisuals.Clear();pooled.Clear();
         All(Op.Clear);nextBlueprint=0;scanAt=Now+.15f;
     }
     void ClearReplica(){

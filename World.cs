@@ -131,11 +131,13 @@ public sealed partial class Link {
     void Sync(Peer p){
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
         p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
-        foreach(var item in world.Values){Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
+        SyncVisuals(p);
+        foreach(var item in world.Values){if(!item.root)continue;Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
                 var bytes=item.parts[i].marks;int slot=i;
                 if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
             }
             foreach(var b in item.parts){b.resend=b.detailDue=b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
+        SyncHoles(p,true);
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
@@ -190,6 +192,7 @@ public sealed partial class Link {
         if(!Track(obj,a.name,record.id))Destroy(obj);
     }
     void Replica(Op op,BinaryReader r){
+        if(op==Op.Holes){ReadHoles(r);return;}
         if(op==Op.Stream){ReadStream(r);return;}
         if(op==Op.Flight){ReadFlight(r);return;}
         if(op==Op.Clear){ClearReplica();return;}
@@ -258,7 +261,7 @@ public sealed partial class Link {
                 var pos=Vector2.Lerp(from,b.pos,f);
                 t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,Mathf.LerpAngle(t.eulerAngles.z,b.angle,f)));
             }
-            RefreshAnimations();MoveFlights();ApplyStreams();
+            RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();
         }else if(host && scene)MoveGrabs();
     }
     void Controls(){

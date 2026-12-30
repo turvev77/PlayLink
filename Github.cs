@@ -41,8 +41,8 @@ public static partial class Package {
                 response.Close();
                 // Only accept the exact tested DLL if GitHub limits the metadata request.
                 // A different latest build fails verification instead of downgrading the client.
-                info=new Info{tag_name="v0.1.21",assets=new[]{new Asset{
-                    name="PPGO.dll",size=185856,digest="sha256:bdb8df10e3437b87b67b4b6edb38c43e35e5eeee49f9533e40cb730462d0f821",
+                info=new Info{tag_name="v0.1.22",assets=new[]{new Asset{
+                    name="PPGO.dll",size=190976,digest="sha256:3cd97b9470ea8ccb46fb19b37cb5a08aecce631fa7705b50f2d7addd3b493a0b",
                     browser_download_url="https://github.com/turvev77/PlayLink/releases/latest/download/PPGO.dll"
                 }}};
             }
@@ -59,8 +59,3 @@ public static partial class Package {
         ms.Position=0;return ms;
     }
 }
-
-
-
-
-

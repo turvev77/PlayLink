@@ -8,12 +8,12 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.21")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.1.22")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public ulong id;
         public string name;
-        public long key,challenge;
+        public long key,challenge,lastHole;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
         public Build build;public float nextBuild;
         public readonly Queue<byte[]> backlog=new Queue<byte[]>();
@@ -113,7 +113,7 @@ public sealed partial class Link : BaseUnityPlugin {
         Release(p);peers.Remove(p);
         if(!host){chatHistory.Clear();CloseChat();otherPlayers.Clear();LeaveRoom();pendingMap=null;loading=null;}
         if(!host){
-            ClearWorld();
+            ClearWorld();RestoreAmbient();
             if(scene && scene==Global.main){
                 if(scene.Paused!=wasPaused)scene.TogglePaused();
                 if(scene.SlowMotion!=wasSlow)scene.ToggleSlowmotion();
@@ -224,7 +224,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 if(Now-p.seen>(p.ready?40:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.21 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.1.22 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready)Controls();

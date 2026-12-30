@@ -1,0 +1,59 @@
+name: Publish PPGO 0.1.22
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-0122.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and publish PPGO
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/blobs/184e51a73be666800fc41cafd390dc04a6bbbc7b" --jq .content | base64 --decode > PPGO-0.1.22-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/60851f532e6e23aeb166a0c58b38c55f8f32428b" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/e204b0d9703b9dcb04d25b172c0c2451d84a220f" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.1.22-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo 'd009afb99d7f67594f075e1662aa653b307a628a1975512752be34b31c472ac3  PPGO-0.1.22-PPG-1.28.81.zip' | sha256sum -c -
+          echo '522cfb0f3ebff4c33a01977dcf3f9cf52c3c20798bcee8b4990e630be9e6e050  PPGO-Installer-source.zip' | sha256sum -c -
+          echo 'b4744fffc2c5f24fac9e84e279ad0b9229b0b5417f97ff4ca735539fe2ed0f5a  PPGO-Online.exe' | sha256sum -c -
+          echo '3cd97b9470ea8ccb46fb19b37cb5a08aecce631fa7705b50f2d7addd3b493a0b  PPGO.dll' | sha256sum -c -
+          echo '486baf0fac244da77ae25537c3da3f37cfed4be6a94ca3e952ad9cab74d97820  setup.zip' | sha256sum -c -
+          unzip -p PPGO-0.1.22-PPG-1.28.81.zip PPGO/CHANGELOG.md > CHANGELOG.md
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+          source = pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8-sig')
+          notes = {}
+          for section in re.split(r'^## (?:PPGO|PlayLink) ', source, flags=re.M)[1:]:
+              title, body = section.split('\n', 1)
+              tag = 'v' + title.split()[0]
+              notes[tag] = body.strip() + '\n\n' + '[Актуальный установщик для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PPGO-Online.exe) · [История версий](https://github.com/turvev77/PlayLink/blob/main/CHANGELOG.md)'
+          expected = ['v0.1.'+str(i) for i in range(3, 23)]
+          assert all(tag in notes and notes[tag].startswith('### ') for tag in expected)
+          path = 'repos/' + os.environ['GH_REPO'] + '/releases'
+          existing = json.loads(subprocess.check_output(['gh','api',path+'?per_page=100']))
+          releases = {x['tag_name']: x for x in existing if not x['draft']}
+          assert all(tag in releases for tag in expected[:-1])
+          latest = expected[-1]
+          if latest not in releases:
+              pathlib.Path('current.md').write_text(notes[latest])
+              subprocess.run(['gh','release','create',latest,'--target',os.environ['GITHUB_SHA'],'--latest','--title','PPGO 0.1.22 Alpha · People Playground 1.28.81','--notes-file','current.md','PPGO-0.1.22-PPG-1.28.81.zip','PPGO-Installer-source.zip','PPGO-Online.exe','PPGO.dll'],check=True)
+          for tag in reversed(expected[:-1]):
+              old = releases[tag]
+              if (old.get('body') or '').strip() == notes[tag]:
+                  continue
+              url = path + '/' + str(old['id'])
+              data = json.dumps({'body':notes[tag]}, ensure_ascii=False).encode()
+              result = json.loads(subprocess.check_output(['gh','api','-X','PATCH',url,'--input','-'],input=data))
+              assert result['tag_name']==tag and result['name']==old['name']
+              assert result['body'].replace('\r\n','\n').strip()==notes[tag]
+              print('Updated',tag)
+          PY

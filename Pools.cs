@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
@@ -51,11 +52,49 @@ public sealed partial class Link {
         var particles=go.GetComponentInChildren<ParticleSystem>();
         if(particles && !particles.isPlaying)particles.Play(true);
     }
+    sealed class AttachedHole {
+        public GameObject mark;
+        public long serial;
+        public int id,index;
+        public Vector2 local;
+    }
+    readonly List<AttachedHole> hostHoles=new List<AttachedHole>();
+    long holeSerial;
+    bool pendingHoles;
+    void FlushHoles(){
+        if(!pendingHoles)return;
+        pendingHoles=false;
+        foreach(var peer in peers)if(peer.ready)SyncHoles(peer);
+    }
+    void SyncHoles(Peer peer,bool full=false){
+        hostHoles.RemoveAll(h=>!h.mark || !Valid(h.mark.transform.position) || !Valid(h.local) || (h.id!=0 && !world.ContainsKey(h.id)));
+        // A reliable packet contains up to 45 marks of 25 bytes each.
+        int first=0;
+        if(!full)while(first<hostHoles.Count && hostHoles[first].serial<=peer.lastHole)first++;
+        for(int start=first;start<hostHoles.Count;start+=45){
+            int end=Math.Min(start+45,hostHoles.Count);
+            if(!Send(peer,Op.Holes,w=>{
+                for(int i=start;i<end;i++){
+                    var h=hostHoles[i];
+                    w.Write(h.id);w.Write((byte)h.index);WritePos(w,h.mark.transform.position);
+                    WritePos(w,h.local);w.Write(h.mark.transform.eulerAngles.z);
+                }
+            })){pendingHoles=true;break;}
+            peer.lastHole=hostHoles[end-1].serial;
+        }
+    }
+    void ReadHoles(BinaryReader r){
+        long length=r.BaseStream.Length-r.BaseStream.Position;
+        if(length%25!=0 || length>1125)return;
+        for(int i=0;i<length/25;i++)PlaceHole(r.ReadInt32(),r.ReadByte(),ReadPos(r),ReadPos(r),Wire.Number(r,361));
+    }
     void SendHole(GameObject go,Transform parent){
         int id=0,index=0;Vector2 local=Vector2.zero;
         var body=parent?parent.GetComponentInParent<Rigidbody2D>():null;
         if(body && Address(body,out id,out index))local=body.transform.InverseTransformPoint(go.transform.position);
-        Burst(17,go.transform.position,local,id,index,go.transform.eulerAngles.z);
+        if(hostHoles.Count>=384)hostHoles.RemoveAt(0);
+        hostHoles.Add(new AttachedHole{serial=++holeSerial,mark=go,id=id,index=index,local=local});
+        pendingHoles=true;
     }
     void PlaceHole(int id,int index,Vector2 pos,Vector2 local,float angle){
         if(!holeAsset){

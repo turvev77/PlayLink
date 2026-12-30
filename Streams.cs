@@ -32,7 +32,7 @@ public sealed partial class Link {
         return new Color(Wire.Number(r,128),Wire.Number(r,128),Wire.Number(r,128),Wire.Number(r,128));
     }
     void PublishStreams(){
-        FlushPools();
+        FlushPools();FlushHoles();
         if(Now<nextStream || beams.Count==0)return;
         nextStream=Now+.033f;
         using(var ms=new MemoryStream(1080))using(var w=new BinaryWriter(ms)){
@@ -96,7 +96,7 @@ public sealed partial class Link {
         }
     }
     void ClearStreams(){
-        beams.Clear();pooled.Clear();
+        beams.Clear();pooled.Clear();hostHoles.Clear();pendingHoles=false;
         foreach(var mark in holes)if(mark)Destroy(mark);
         holes.Clear();
     }

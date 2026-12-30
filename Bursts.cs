@@ -7,6 +7,9 @@ public sealed partial class Link {
         EffectHook(typeof(EMPBehaviour),"Activate","EmpFlash");
         EffectHook(typeof(BalloonBehaviour),"Pop","PopBalloon");
         EffectHook(typeof(SeismicChargeExplosionBehaviour),"Awake","SeismicFlash");
+        EffectHook(typeof(BlackHoleBehaviour),"Awake","Singularity");
+        EffectHook(typeof(BlackHoleBehaviour),"FixedUpdate","LocalOnly");
+        EffectHook(typeof(DecimatorBehaviour),"FixedUpdate","LocalOnly");
         PatchVisuals();
         foreach(var method in new[]{"Decal","Clear"})
             hooks.Patch(HarmonyLib.AccessTools.Method(typeof(DecalControllerBehaviour),method),null,new HarmonyLib.HarmonyMethod(typeof(Link),"MarkChanged"));
@@ -63,12 +66,13 @@ public sealed partial class Link {
             Burst(4,__0,__1,id,index,__2);
     }
     float nextBurst;
-    int explosions,impacts,sparks;
+    int explosions,impacts,sparks,major;
     static void Burst(byte kind,Vector2 pos,Vector2 end,int id=0,int index=0,float size=0){
         if(!self || !self.host || !Valid(pos) || !Valid(end))return;
-        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.sprays=self.explosions=self.impacts=self.sparks=0;}
+        if(self.Now>=self.nextBurst){self.nextBurst=self.Now+.1f;self.major=self.sprays=self.explosions=self.impacts=self.sparks=0;}
         bool spark=kind==12 && index>=10 && index<=13;
-        if(kind==16){if(++self.sprays>16)return;}
+        if(kind==18 || kind==19 || kind==8){if(++self.major>32)return;}
+        else if(kind==16){if(++self.sprays>16)return;}
         else if(spark){if(++self.sparks>10)return;}
         else if(kind==3 || kind==4){if(++self.impacts>14)return;}
         else if(++self.explosions>32)return;
@@ -83,9 +87,8 @@ public sealed partial class Link {
             return;
         }
         int id=r.ReadInt32(),index=r.ReadByte();float size=Wire.Number(r,1000);
-        if(kind==18){PlaySeismic(pos);return;}
+        if(kind==18 || kind==19){PlayTimedVisual(kind,pos,size);return;}
         if(kind==16){PlayPool(index,pos,end,size);return;}
-        if(kind==17){PlaceHole(id,index,pos,end,size);return;}
         if(kind==15){
             Item owner;if(!world.TryGetValue(id,out owner) || index>=owner.guns.Length)return;
             var weapon=owner.guns[index];
