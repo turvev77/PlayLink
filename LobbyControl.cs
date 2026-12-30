@@ -47,24 +47,35 @@ public sealed partial class Link {
         else{CloseNetwork();play.onClick.Invoke();pickingMap=true;}
     }
     void Transfer(Peer target){
-        if(!host || !room.HasValue || !target.ready || target.backlog.Count!=0 || target.build!=null)return;
-        Send(target,Op.Handoff,w=>{w.Write(Wire.IdSummary(world.Keys));w.Write(Wire.IdSummary(LiveWires()));});
+        if(!host || !room.HasValue || !target.ready || target.spectating || target.backlog.Count!=0 || target.build!=null)return;
+        if(ProposeTransfer(target))Go(0);
+    }
+    bool ProposeTransfer(Peer target){
+        if(!host || !target.ready || target.spectating || target.backlog.Count!=0 || target.build!=null)return false;
+        foreach(var other in peers)other.handoff=0;
+        target.transferId=Token();target.transferObjects=Wire.IdSummary(world.Keys);target.transferWires=Wire.IdSummary(LiveWires());
+        if(!Send(target,Op.Handoff,w=>{w.Write(target.transferId);w.Write(target.transferObjects);w.Write(target.transferWires);}))return false;
         target.handoff=Now+8;
-        Go(0);
+        return true;
+    }
+    bool ConfirmTransfer(Peer p,BinaryReader r){
+        if(!host || p.handoff<=Now || p.transferId!=r.ReadInt64())return false;
+        p.handoff=0;
+        return r.ReadBoolean() && p.ready && !p.spectating && p.build==null && p.backlog.Count==0 &&
+            p.transferObjects==Wire.IdSummary(world.Keys) && p.transferWires==Wire.IdSummary(LiveWires());
     }
     void Handoff(Peer p,BinaryReader r){
         if(host){
-            if(p.handoff<=Now)return;
-            p.handoff=0;
-            if(!room.HasValue || !r.ReadBoolean() || p.backlog.Count>0){Log("Дождитесь синхронизации и повторите");return;}
+            if(!room.HasValue || p.handoff<=Now)return;
+            if(!ConfirmTransfer(p,r)){Log("Дождитесь синхронизации и повторите");return;}
             var lobby=room.Value;
             var target=lobby.Members.FirstOrDefault(x=>x.Id.Value==p.id);
             if(target.Id.Value!=p.id)return;
             lobby.Owner=target;poll=0;
         }else{
-            uint objects=r.ReadUInt32(),wires=r.ReadUInt32();
-            bool canTake=incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
-            Send(p,Op.Handoff,w=>w.Write(canTake));
+            long nonce=r.ReadInt64();uint objects=r.ReadUInt32(),wires=r.ReadUInt32();
+            bool canTake=!p.spectating && p.upload==null && incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
+            Send(p,Op.Handoff,w=>{w.Write(nonce);w.Write(canTake);});
         }
     }
     void DropChannels(){
@@ -72,7 +83,7 @@ public sealed partial class Link {
             Release(peer);
             if(SteamClient.IsValid && peer.id!=0)SteamPipe.Close(peer.id);
         }
-        peers.Clear();otherPlayers.Clear();sketches.Clear();incoming=null;pendingFrames.Clear();
+        peers.Clear();otherPlayers.Clear();sketches.Clear();incoming=null;pendingFrames.Clear();repair.Clear();following=null;
         drag=usingKey=false;turnInput=0;selectedPeer=null;tab=0;
     }
     void PromoteReplica(){
@@ -116,11 +127,16 @@ public sealed partial class Link {
         }
     }
     bool RetryPeer(Peer p){
-        if(!room.HasValue || host || !p.ready || p.retries>=2 || room.Value.Owner.Id.Value!=p.id)return false;
+        if(!room.HasValue || host || (!p.ready && p.retries==0) || p.retries>=2 || room.Value.Owner.Id.Value!=p.id)return false;
+        ResetTransport(p);SteamPipe.Close(p.id);
+        Log("Восстановление соединения…");return true;
+    }
+    void ResetTransport(Peer p){
         p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
-        drag=usingKey=false;turnInput=0;SteamPipe.Close(p.id);
-        Log("Восстановление соединения…");return true;
+        drag=usingKey=false;turnInput=0;
+        p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
+        incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();following=null;
     }
 }
 }

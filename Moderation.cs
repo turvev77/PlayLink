@@ -57,7 +57,7 @@ public sealed partial class Link {
             Choice("clear: "+(p.clear?"on":"off"),()=>{p.clear=!p.clear;Permissions(p);BuildPage();});
             Choice("items: "+p.limit,()=>{p.limit=p.limit==Wire.MaxObjects?50:p.limit==50?200:p.limit==200?1000:Wire.MaxObjects;BuildPage();});
         }
-        if(p.ready)Choice("transfer host",()=>Transfer(p));
+        if(p.ready && !p.spectating)Choice("transfer host",()=>Transfer(p));
         Choice("kick",()=>Moderate(p,false));
         Choice("ban",()=>DialogBoxManager.Dialog("Ban this player for this room?",new DialogButton("cancel",true),new DialogButton("ban",true,()=>Moderate(p,true))));
         BackRow();

@@ -8,13 +8,13 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.0")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.1")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public byte tint;public float zoom,pinDue;
         public bool clear=true,spectating,savedEdit,savedSpawn,savedDelete,savedClear;
         public int limit=Wire.MaxObjects,maxBytes=Wire.MaxBuildBytes;
-        public int retries;public float handoff;
+        public int retries;public float handoff;public long transferId;public uint transferObjects,transferWires;
         public float modWindow;public int modCount;
         public readonly List<IUndoableAction> undo=new List<IUndoableAction>();public float previewDue,nextShare;public List<int> share;public int shareTotal;
         public Vector2 viewCenter,viewHalf;
@@ -110,6 +110,7 @@ public sealed partial class Link : BaseUnityPlugin {
         scene=Global.main;
         if(!host){clearedFlight=0;skippedTicks=recoveredTicks=0;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;}
         var p=new Peer{clear=!host || !discoverable,edit=!host || !discoverable,spawn=!host || !discoverable,id=f.Id,name=Wire.Clean(f.Name,24),seen=Now,challenge=Token()};
+        if(host)RestoreRights(p);
         peers.Add(p);
         SteamNetworkingUtils.InitRelayNetworkAccess();
         Trace("start "+(host?"host":"guest")+" map="+Match+" relay="+SteamNetworkingUtils.Status);
@@ -221,6 +222,7 @@ public sealed partial class Link : BaseUnityPlugin {
         else p.queueStart=Now;
     }
     void Permissions(Peer p){
+        PublishRights(p);
         if(!p.edit){p.usingBody=null;Release(p);}
         if(!p.spawn)p.build=null;
         if(p.ready)Send(p,Op.Permissions,w=>{w.Write(p.edit);w.Write(p.spawn);w.Write(p.delete);w.Write(p.clear);w.Write(p.spectating);w.Write(saveLimit);});
@@ -237,6 +239,7 @@ public sealed partial class Link : BaseUnityPlugin {
             MenuTick();
             RoomUpdate();
             if(!Active)return;
+            if(Guest && pendingMap && loading==null){peers[0].seen=Now;return;}
             if(Guest && loading!=null){FinishMap();return;}
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
                 Stop();status="Карта или Steam недоступны";return;
@@ -275,7 +278,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 catch(IOException){Remove(p,"Повреждённый пакет");}
                 catch(InvalidDataException){Remove(p,"Неверные данные");}
                 catch(FormatException){Remove(p,"Неверный формат");}
-                if(loading!=null) return;
+                if(loading!=null || pendingMap)return;
             }
             sendLoad=1f;
             foreach(var p in peers.ToArray()){
@@ -299,10 +302,10 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>6 && Now>=p.nextSync){
                     p.nextSync=Now+5;Trace("no updates; requesting fresh snapshot");Send(p,Op.Sync);
                 }
-                if(!host && p.ready && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
+                if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.0 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.1 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -354,7 +357,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 Send(p,Op.ModMismatch,w=>{w.Write(c);w.Write(localMods);});
                 Trace("incompatible item catalogs: "+localMods);return;
             }
-            p.backlog.Clear();p.sceneRevision=0;p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
+            p.handoff=0;p.backlog.Clear();p.sceneRevision=0;p.congested=false;p.cursorSeq=0;p.build=null;p.challenge=c;p.key=Token();p.ready=true;p.seen=Now;Release(p);
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
         }
@@ -372,13 +375,14 @@ public sealed partial class Link : BaseUnityPlugin {
             if(Wire.Str(r,40)!=GameInfo.Version.ToString()){Remove(p,"Разные версии игры");return;}
             Offer(p,Wire.Str(r,128));return;
         }
-        if(!host && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
+        if(!host && !pendingMap && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
             p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
         if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;
         p.seen=Now;
         switch(op){
+            case Op.RoomState:if(!host)ReadRights(r);return;
             case Op.Permissions:
                 if(!host){
                     p.edit=r.ReadBoolean();p.spawn=r.ReadBoolean();p.delete=r.ReadBoolean();p.clear=r.ReadBoolean();p.spectating=r.ReadBoolean();p.maxBytes=Mathf.Clamp(r.ReadInt32(),1,Wire.MaxBuildBytes);

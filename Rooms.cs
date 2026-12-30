@@ -43,7 +43,7 @@ public sealed partial class Link {
                 room.Value.Leave();
             }catch(Exception e){Logger.LogWarning(e.Message);}
         }
-        room=null;inheritedRoom=false;privateScene.Clear();excluded.Clear();kicked.Clear();startingScene=false;wanted=0;poll=0;
+        room=null;rights.Clear();saveLimit=Wire.MaxBuildBytes;inheritedRoom=false;privateScene.Clear();excluded.Clear();kicked.Clear();startingScene=false;wanted=0;poll=0;
     }
     void RoomFailure(string message){
         status=message;
@@ -96,12 +96,12 @@ public sealed partial class Link {
                 }
                 l.SetJoinable(true);host=true;
                 SteamFriends.SetRichPresence("connect","+connect_lobby "+l.Id.Value);scene=Global.main;tab=0;Refresh();
-                status="Комната для друзей открыта";Trace("friends lobby ready");
+                status=discoverable?"Открытая комната создана":"Комната для друзей открыта";Trace("lobby ready");
             }else{
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 discoverable=l.GetData("access")=="public";
                 if((!discoverable && !l.Owner.IsFriend) || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.6.0");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.6.1");LeaveRoom();return;
                 }
                 LoadBans(l.GetData("blocked"));
                 if(!CanJoin(SteamClient.SteamId.Value)){LeaveRoom();RoomFailure("Доступ к комнате закрыт");return;}
@@ -109,7 +109,7 @@ public sealed partial class Link {
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
                     startingScene=true;loadStart=Now;status="Загрузка карты…";
-                }else Add(l.Owner);
+                }else{Add(l.Owner);AwaitCleanScene(FindMap(l.GetData("map")));}
             }
         }
         if(!room.HasValue)return;
