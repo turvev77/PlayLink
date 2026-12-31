@@ -143,7 +143,6 @@ public sealed partial class Link {
         if(!Valid(pos))return;
         Send(p,Op.Create,w=>{w.Write(item.id);w.Write(item.owner);w.Write(item.asset);w.Write((byte)item.parts.Length);WritePos(w,pos);Scale(w,t);w.Write(t.eulerAngles.z);});
     }
-    void Sync(Peer p){Bulk(()=>SyncRecords(p));}
     void SyncRecords(Peer p){
         if(count>500)p.loadingUntil=Now+120;
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;

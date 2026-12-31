@@ -8,9 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.2")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.3")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
+        public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public int progress;
         public Parcel outgoing,partialSave;public float nextParcel,receiptUntil,nextReceipt;
         public long waitingToken,returnKey;public Peer returnPeer;
         public byte tint;public float zoom,pinDue;
@@ -184,9 +185,17 @@ public sealed partial class Link : BaseUnityPlugin {
             }
             if(!FlushBatch(p))return false;
         }
+        if(p.collect!=null && SceneRecord(op)){
+            int length=bytes.Length-12;
+            if(p.collect.Length<=SnapshotLimit){
+                p.collect.WriteByte((byte)op);p.collect.WriteByte((byte)length);p.collect.WriteByte((byte)(length>>8));
+                p.collect.Write(bytes,12,length);
+            }
+            return p.collect.Length<=SnapshotLimit;
+        }
         if(!fast && p.backlog.Count>0 && op!=Op.Bye)return Enqueue(p,bytes);
         // Pace large reliable scene transfers. Normal controls bypass this budget.
-        if(host && bulkDepth>0 && !fast && (op==Op.Batch || op==Op.Frame || op==Op.Detail || op==Op.Packed)){
+        if(host && bulkDepth>0 && !fast && (op==Op.Snapshot || op==Op.Batch || op==Op.Frame || op==Op.Detail || op==Op.Packed)){
             if(p.bulkFrame!=Time.frameCount){p.bulkFrame=Time.frameCount;p.bulkSent=0;}
             if(++p.bulkSent>32){
                 bool queued=Enqueue(p,bytes);
@@ -206,7 +215,9 @@ public sealed partial class Link : BaseUnityPlugin {
         return false;
     }
     bool Enqueue(Peer p,byte[] bytes){
-        if(p.backlog.Count>=2048){p.congested=true;return false;}
+        bool snapshotQueue=host && ((Op)bytes[3]==Op.Snapshot || (p.backlog.Count>0 && (Op)p.backlog.Peek()[3]==Op.Snapshot));
+        int maxQueued=snapshotQueue?SnapshotLimit/BlockSize+128:2048;
+        if(p.backlog.Count>=maxQueued){p.congested=true;return false;}
         if(p.backlog.Count==0){p.retryAt=Now+.08f;p.queueStart=Now;}
         p.backlog.Enqueue(bytes);return true;
     }
@@ -249,6 +260,7 @@ public sealed partial class Link : BaseUnityPlugin {
             foreach(var queued in peers.ToArray()){
                 Drain(queued);
                 if(!peers.Contains(queued))continue;
+                if(Guest)RequestSnapshot(queued);
                 PumpSave(queued);
                 if(Guest)PumpUpload(queued);
                 else if(queued.build!=null && Now>=queued.build.expires){
@@ -308,7 +320,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.2 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.3 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -379,12 +391,13 @@ public sealed partial class Link : BaseUnityPlugin {
             Offer(p,Wire.Str(r,128));return;
         }
         if(!host && !pendingMap && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
-            p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
+            p.snapshotToken=0;p.snapshot=null;p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
         if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;
         p.seen=Now;
         switch(op){
+            case Op.Snapshot:if(!host)ReadSnapshot(p,r);return;
             case Op.SaveReceipt:FinishParcel(p,r.ReadInt64(),r.ReadBoolean());return;
             case Op.SavePart:ReadSave(p,r);return;
             case Op.RoomState:if(!host)ReadRights(r);return;
@@ -398,6 +411,7 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Heart:
                 p.loadingUntil=0;
                 if(!host && r.BaseStream.Position<r.BaseStream.Length){
+                    if(p.snapshot!=null || !completeScene){p.snapshot=null;if(Now>=p.nextSync){p.nextSync=Now+4;Send(p,Op.Sync);}return;}
                     int objects=r.ReadInt32(),wireCount=r.ReadInt32();
                     uint summary=r.ReadUInt32(),objectSummary=r.ReadUInt32(),revision=r.ReadUInt32();
                     if(revision!=p.sceneRevision){
@@ -467,7 +481,7 @@ public sealed partial class Link : BaseUnityPlugin {
             }else if(op==Op.Action)Apply(p,r);
             }finally{author=null;}
 
-        }else Replica(op,r);
+        }else if(op!=Op.Reset && (completeScene || op==Op.Clear || op==Op.Time))Replica(op,r);
     }
 }
 }

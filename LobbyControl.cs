@@ -74,7 +74,7 @@ public sealed partial class Link {
             lobby.Owner=target;poll=0;
         }else{
             long nonce=r.ReadInt64();uint objects=r.ReadUInt32(),wires=r.ReadUInt32();
-            bool canTake=!p.spectating && p.upload==null && incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
+            bool canTake=completeScene && p.snapshot==null && !p.spectating && p.upload==null && incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
             Send(p,Op.Handoff,w=>{w.Write(nonce);w.Write(canTake);});
         }
     }
@@ -110,14 +110,18 @@ public sealed partial class Link {
         if(owner.Id.Value==0 || !scene || loading!=null || startingScene)return;
         if(owner.Id.Value==SteamClient.SteamId.Value){
             if(host)return;
-            if(!Guest || (!peers[0].ready && peers[0].retries==0)){Stop();return;}
+            if(!Guest || !completeScene){
+                var successor=lobby.Members.FirstOrDefault(x=>x.Id.Value!=SteamClient.SteamId.Value && lobby.GetMemberData(x,"ppgo-ready")=="1");
+                if(successor.Id.Value!=0){lobby.Owner=successor;return;}
+                Stop();return;
+            }
             LoadBans(lobby.GetData("blocked"));PromoteReplica();
             lobby.SetData("owner",SteamClient.SteamId.Value.ToString());
             SteamFriends.SetRichPresence("connect","+connect_lobby "+lobby.Id.Value);
             Log("Теперь вы хост");Trace("promoted objects="+world.Count);
         }else if(host || (Guest && peers[0].id!=owner.Id.Value)){
             if(host){
-                SteamFriends.SetRichPresence("connect","");
+                completeScene=true;lobby.SetMemberData("ppgo-ready","1");SteamFriends.SetRichPresence("connect","");
                 foreach(var item in world.Values){
                     if(item.root)CatalogBehaviour.SpawnedGameObjects.Remove(item.root);
                     foreach(var b in item.parts)if(b.rb)b.rb.bodyType=RigidbodyType2D.Kinematic;
@@ -135,7 +139,7 @@ public sealed partial class Link {
         p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
         drag=usingKey=false;turnInput=0;
-        p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
+        p.snapshot=null;p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
         incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();following=null;
     }
 }
