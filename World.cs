@@ -21,8 +21,10 @@ public sealed partial class Link {
         public float angle;
         public uint stamp,detail,wounds;
         public WoundSet pendingSkin;
-        public Vector2 blendOrigin;
-        public float received,blendAngle,spacing,duration,lastMotion;
+        public float lastMotion;
+        public RigidbodyInterpolation2D interpolation;
+        public Sample latest;
+        public Trail trail;
         public float networkTemp;
         public DamagableMachineryBehaviour machine;
         public DestroyableBehaviour destruct;
@@ -94,7 +96,7 @@ public sealed partial class Link {
         world.Add(id,item);RememberBodies(item);BindDevices(item);
         if(host)for(int i=0;i<item.parts.Length;i++)CaptureMarks(item,i);tracked.Add(obj);count+=bodies.Length;
         if(host){foreach(var p in peers)if(p.ready)Describe(p,item);}
-        else foreach(var b in item.parts){b.originalType=b.rb.bodyType;b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;}
+        else foreach(var b in item.parts){b.originalType=b.rb.bodyType;b.interpolation=b.rb.interpolation;b.rb.interpolation=RigidbodyInterpolation2D.None;b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;}
         return true;
     }
     void Forget(Item item){
@@ -112,7 +114,7 @@ public sealed partial class Link {
         foreach(var peer in peers){
             peer.upload=null;peer.inventory=null;peer.repairAttempts=peer.wireChecks=peer.missingChecks=0;
         }
-        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();lastApplied=0;turnInput=0;tracked.Clear();wiredItems.Clear();motionLoad=0;drag=false;ClearCables();
+        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();playback.Reset();lastApplied=0;turnInput=0;tracked.Clear();wiredItems.Clear();motionLoad=0;drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
     sealed class SpawnRecord {
@@ -169,7 +171,7 @@ public sealed partial class Link {
     void Frames(){SendClockIfChanged();WriteFrames(null);}
     void WriteFrames(Peer target){
         if(++frame==0)++frame;
-        chunks.Clear();float time=Now;int moving=0;
+        chunks.Clear();float time=Now,interval=TickPeriod(),speed=scene && scene.Paused?0:Mathf.Clamp(Time.timeScale,0,10);int moving=0;
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
             int lastId=0;
@@ -182,10 +184,10 @@ public sealed partial class Link {
                     bool motion=alive && !rb.IsSleeping() && (rb.velocity.sqrMagnitude>.00025f || Mathf.Abs(rb.angularVelocity)>.125f);
                     bool vital=alive && (b.contact || motion!=b.wasMoving || !b.previousAlive || Mathf.Abs(hp-b.lastHP)>.05f || (hp<=0)!=(b.lastHP<=0) ||
                         Mathf.Abs(temp-b.lastTemp)>.1f || Mathf.Abs(charge-b.lastCharge)>.02f || fire!=b.lastFire);
-                    bool status=alive && (target!=null || vital || Now>=b.statusDue);
+                    bool status=alive && (target!=null || vital || time>=b.statusDue);
                     bool still=alive==b.previousAlive && (!alive || ((b.pos-rb.position).sqrMagnitude<.000001f && Mathf.Abs(b.angle-rb.rotation)<.012f));
                     if(target==null){
-                        if(still && b.resend>Now && !status)continue;
+                        if(still && b.resend>time && !status)continue;
                         if(alive && !still && !b.contact){
                             if(b.previousAlive && !vital && !status && item.parts.Length==1 && count>120 &&
                                 time-b.lastMotion<.22f && !wiredItems.Contains(item.id) && !InView(rb.position,time))continue;
@@ -220,14 +222,14 @@ public sealed partial class Link {
             if(stream.Length>0)Flush(stream);
             if(target==null)motionLoad=Mathf.Lerp(motionLoad,Mathf.Min(.34f,moving*.000068f),.35f);
             for(int j=0;j<chunks.Count;j++){
-                Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((ushort)j);outgoing.Write((ushort)chunks.Count);outgoing.Write(chunks[j]);};
+                Action<BinaryWriter> payload=outgoing=>{outgoing.Write(frame);outgoing.Write((ushort)j);outgoing.Write((ushort)chunks.Count);outgoing.Write(time);outgoing.Write(interval);outgoing.Write(speed);outgoing.Write(chunks[j]);};
                 if(target!=null)Send(target,Op.Frame,payload);
                 else All(Op.Frame,payload,true);
             }
             if(target!=null)return;
             for(int group=0;group<Wire.Groups(chunks.Count);group++){
                 var extra=Wire.Parity(Wire.Stripe(chunks,group));
-                All(Op.Frame,x=>{x.Write(frame);x.Write((ushort)(chunks.Count+group));x.Write((ushort)chunks.Count);x.Write(extra);},true);
+                All(Op.Frame,x=>{x.Write(frame);x.Write((ushort)(chunks.Count+group));x.Write((ushort)chunks.Count);x.Write(time);x.Write(interval);x.Write(speed);x.Write(extra);},true);
             }
         }
     }
@@ -316,17 +318,10 @@ public sealed partial class Link {
             if(!b.rb || !Wire.Newer(b.stamp,n))continue;
             bool first=b.stamp==0;b.stamp=n;
             if(b.rb.gameObject.activeSelf!=alive)b.rb.gameObject.SetActive(alive);
-            if(!alive)continue;
-            float time=Now,gap=time-b.received;
-            var tr=b.rb.transform;
-            b.blendOrigin=tr.position;b.blendAngle=tr.eulerAngles.z;
-            if(gap>.005f && gap<.5f)b.spacing=b.spacing>0?Mathf.Lerp(b.spacing,gap,.3f):gap;
-            b.duration=first || (b.blendOrigin-pos).sqrMagnitude>400?0:
-                Wire.BlendSeconds(b.spacing>0?b.spacing:.04f,peers[0].jitter);
+            if(!alive){b.trail=null;b.latest=default(Sample);continue;}
             b.lastVelocity=velocity;b.lastSpin=spin;b.contact=(flags&16)!=0;
-            if(b.contact)b.duration=Mathf.Min(.016f,b.duration);
-            b.received=time;b.pos=pos;b.angle=rot;
-            if(first)b.rb.transform.SetPositionAndRotation(new Vector3(pos.x,pos.y,b.rb.transform.position.z),Quaternion.Euler(0,0,rot));
+            b.pos=pos;b.angle=rot;
+            RecordPose(b,first || b.latest.at==0);
             if(!status)continue;
             b.receivedStatus=true;b.networkTemp=temp;b.networkCharge=charge;b.networkFire=fire;
             if(b.limb)b.limb.Health=hp;
@@ -337,8 +332,8 @@ public sealed partial class Link {
         FinishChatFrame();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
-            float time=Now;
-            foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
+            float time=playback.Advance(Now);
+            foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0 && b.latest.at!=0){
                 RestoreEnergy(b);
                 Predict(b,time);
             }

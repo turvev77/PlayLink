@@ -18,10 +18,14 @@ public sealed partial class Link {
         }
         repair.Remove(n);
     }
+    readonly Wire.Playback playback=new Wire.Playback();
+    float playbackScale;
     uint lastApplied;
     void CollectFrame(BinaryReader r){
         uint n=r.ReadUInt32();int j=r.ReadUInt16(),total=r.ReadUInt16();
         if(total==0 || j>=total+Wire.Groups(total) || total>288 || !Wire.Newer(lastApplied,n))return;
+        float sent=Wire.Number(r,1e8f),period=Wire.Number(r,1),scale=Wire.Number(r,10);
+        if(scale<0 || sent<0 || period<.01f || period>.5f)return;
         byte[][] slots;
         if(!pendingFrames.TryGetValue(n,out slots)){
             if(pendingFrames.Count>=4)DiscardFrame(pendingFrames.Keys.OrderBy(x=>unchecked(x-lastApplied)).First());
@@ -39,6 +43,8 @@ public sealed partial class Link {
             if(!repair.TryGetValue(n,out extra) || !Wire.Restore(slots,extra))return;
             recoveredTicks++;
         }
+        playbackScale=scale;
+        playback.Accept(sent,Now,period,peers[0].jitter,drag && scene && !scene.Paused);
         foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf)))Pose(n,part);
         lastApplied=n;pendingFrames.Remove(n);repair.Remove(n);
         foreach(var k in pendingFrames.Keys.Where(x=>!Wire.Newer(n,x)).ToArray())DiscardFrame(k);

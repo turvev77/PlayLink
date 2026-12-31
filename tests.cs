@@ -12,6 +12,15 @@ class ProtocolTests {
     }
     static BinaryReader Reader(byte[] b){return new BinaryReader(new MemoryStream(b));}
     static void Main(){
+        var clock=new Wire.Playback();
+        float last=0;
+        for(int j=0;j<600;j++){
+            float now=j/144f;
+            if(j%6==0)clock.Accept(10+now,now,.04f,j%12==0?70:5);
+            float current=clock.Advance(now);
+            Check(current>=last && (j==0 || current-last<.008f));last=current;
+        }
+        clock.Reset();clock.Accept(2,20,.04f,0);Check(clock.Advance(20)<2);var shortDelay=new Wire.Playback();shortDelay.Accept(2,20,.04f,0,true);Check(shortDelay.delay<clock.delay);
         foreach(var edit in new[]{Op.Spawn,Op.Clear,Op.Blueprint,Op.Action,Op.Sync,Op.Inventory,Op.Cable,Op.Clock,Op.Cursor}){
             Check(Wire.SceneCommand(edit));
             Check(Wire.ObsoleteAfterClear(edit,false));
@@ -25,8 +34,8 @@ class ProtocolTests {
         Check(Wire.Newer(uint.MaxValue,0));
         Check(Wire.DelayFactor(20,0)==1 && Wire.DelayFactor(160,20)>1);
         Check(Wire.DelayFactor(1000,500)<=1.65f);
-        Check(Wire.BlendSeconds(.05f,40)>Wire.BlendSeconds(.05f,0));
-        Check(Wire.BlendSeconds(10,500)<=.18f);
+
+
         for(int i=1;i<=128;i++)Check(Wire.IdleSeconds(i,0)>=24 && Wire.IdleSeconds(i,0)<40);
         foreach(int points in new[]{1,52,53,104,105,127,128}){
             int delivered=0;
@@ -42,7 +51,7 @@ class ProtocolTests {
         foreach(var op in new[]{Op.Audio,Op.Clear,Op.Flight,Op.Stream,Op.Holes,Op.Packed,Op.Inventory,Op.Batch,Op.ModMismatch,Op.View,Op.Undo,Op.Preview,Op.Share,Op.ModEvent,Op.Handoff,Op.Pin,Op.Cameras,Op.RoomState,Op.SavePart,Op.SaveReceipt,Op.Snapshot}){
             var packet=Wire.Pack(op,42);
             Check(Wire.Header(Reader(packet),out key)==op && key==42);
-            packet[2]=33;
+            packet[2]=34;
             Reject(()=>Wire.Header(Reader(packet),out key));
         }
         foreach(float value in new[]{-9999.99f,-123.015f,-1f,0f,.033f,123.4f,9999f}){
@@ -161,9 +170,9 @@ class ProtocolTests {
         Reject(()=>Wire.Parity(new byte[][]{new byte[1200]}));
         for(int i=0;i<324;i++){
             int index=i;
-            var frame=Wire.Pack(Op.Frame,1,w=>{w.Write(1u);w.Write((ushort)index);w.Write((ushort)288);w.Write(new byte[1096]);});
+            var frame=Wire.Pack(Op.Frame,1,w=>{w.Write(1u);w.Write((ushort)index);w.Write((ushort)288);w.Write(123.25f);w.Write(.04f);w.Write(.5f);w.Write(new byte[1096]);});
             using(var reader=new BinaryReader(new MemoryStream(frame))){
-                long token;Check(Wire.Header(reader,out token)==Op.Frame && reader.ReadUInt32()==1 && reader.ReadUInt16()==i && reader.ReadUInt16()==288);
+                long token;Check(Wire.Header(reader,out token)==Op.Frame && reader.ReadUInt32()==1 && reader.ReadUInt16()==i && reader.ReadUInt16()==288 && reader.ReadSingle()==123.25f && reader.ReadSingle()==.04f && reader.ReadSingle()==.5f);
             }
         }
         Console.WriteLine("Passed: "+checks);

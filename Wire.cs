@@ -6,7 +6,7 @@ internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remo
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=34;
+    internal const byte Version=35;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -171,8 +171,30 @@ internal static class Wire {
     internal static float DelayFactor(float ping,float jitter){
         return Math.Min(1.65f,1f+Math.Max(0,ping-85)*.002f+Math.Max(0,jitter-12)*.004f);
     }
-    internal static float BlendSeconds(float spacing,float jitter){
-        return Math.Min(.18f,Math.Max(.016f,spacing*.85f+Math.Min(.04f,jitter*.0005f)));
+    internal sealed class Playback {
+        internal float stamp,position,period,delay;
+        float offset,arrival,rendered;
+        bool started;
+        internal void Reset(){started=false;}
+        internal void Accept(float sent,float now,float interval,float jitter,bool dragging=false){
+            float target=dragging?Math.Min(.11f,interval*.2f+Math.Min(.055f,jitter*.0004f)):
+                Math.Min(.21f,interval*.72f+Math.Min(.065f,jitter*.0007f));
+            if(!started || now-arrival>.6f || sent-stamp>.6f || sent<stamp){
+                offset=sent-now;delay=target;position=sent-delay;rendered=now;started=true;
+            }else{
+                // Adjust phase gradually. Bursts must never wind the presentation clock back.
+                offset+=.075f*Math.Max(-.08f,Math.Min(.08f,sent-now-offset));
+                delay+=.12f*(target-delay);
+            }
+            stamp=sent;arrival=now;period=interval;
+        }
+        internal float Advance(float now){
+            if(!started)return 0;
+            float dt=Math.Max(0,now-rendered);
+            float error=now+offset-delay-(position+dt);
+            position+=dt+Math.Max(-dt*.12f,Math.Min(dt*.12f,error*dt*5));
+            rendered=now;return position;
+        }
     }
     internal static bool Newer(uint current,uint incoming) {
         return unchecked((int)(incoming-current))>0;

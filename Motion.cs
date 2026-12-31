@@ -55,21 +55,100 @@ public sealed partial class Link {
         if(!self.Address(__instance.rigidbody,out id,out index) || !self.world.TryGetValue(id,out item))return;
         var b=item.parts[index];b.resend=0;b.statusDue=0;b.contact=true;
     }
-    void Predict(Part b,float time){
-        float age=Mathf.Max(0,time-b.received);
-        float f=b.duration<=0?1:Mathf.Clamp01(age/b.duration);
-        var pos=Vector2.Lerp(b.blendOrigin,b.pos,f);
-        float angle=Mathf.LerpAngle(b.blendAngle,b.angle,f);
-        if(scene && !scene.Paused && b.originalType==RigidbodyType2D.Dynamic && age<.22f && !b.contact){
-            float horizon=Mathf.Clamp(b.spacing+.00035f*peers[0].rtt,.02f,.09f);
-            float lead=Mathf.Min(age,horizon)*Time.timeScale*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.12f,.22f,age)));
-            pos+=Vector2.ClampMagnitude(b.lastVelocity*lead,.85f)*f;
-            angle+=Mathf.Clamp(b.lastSpin*lead,-24,24)*f;
+    struct Sample {
+        public float at,angle,spin;
+        public Vector2 point,speed;
+        public bool hit;
+    }
+    sealed class Trail {
+        public readonly Sample[] samples=new Sample[8];
+        public int count;
+        public float correctAt,rotation;
+        public Vector2 correction;
+        public void Add(Sample s){
+            if(count>0 && s.at<=samples[count-1].at){samples[count-1]=s;return;}
+            if(count==samples.Length){Array.Copy(samples,1,samples,0,--count);}
+            samples[count++]=s;
         }
+    }
+    void RecordPose(Part b,bool first){
+        float rate=playbackScale;
+        var last=b.latest;
+        var next=new Sample{at=playback.stamp,point=b.pos,angle=b.angle,speed=b.lastVelocity*rate,spin=b.lastSpin*rate,hit=b.contact};
+        b.latest=next;
+        if(first || (next.point-last.point).sqrMagnitude>400){
+            b.trail=null;SetPose(b,next.point,next.angle);return;
+        }
+        if(b.trail==null){
+            if(next.point==last.point && next.angle==last.angle && next.speed==Vector2.zero && next.spin==0)return;
+            b.trail=new Trail();
+            last.at=Mathf.Max(last.at,next.at-playback.period);
+            b.trail.Add(last);
+        }
+        var path=b.trail;
+        path.Add(next);
+        if(playback.position>last.at && playback.position-last.at<.5f){
+            // Preserve the last displayed position if a late packet replaces extrapolation.
+            Vector2 point;float angle;
+            Evaluate(b,playback.position,out point,out angle);
+            var tr=b.rb.transform;
+            path.correction=Vector2.ClampMagnitude((Vector2)tr.position-point,1.5f);
+            path.rotation=Mathf.Clamp(Mathf.DeltaAngle(angle,tr.eulerAngles.z),-45,45);
+            path.correctAt=playback.position;
+        }
+    }
+    static void SetPose(Part b,Vector2 point,float angle){
         var t=b.rb.transform;
-        if(f>=1 && b.lastVelocity==Vector2.zero && b.lastSpin==0 &&
-            ((Vector2)t.position-pos).sqrMagnitude<.00000001f && Mathf.Abs(Mathf.DeltaAngle(t.eulerAngles.z,angle))<.001f)return;
-        t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,angle));
+        t.SetPositionAndRotation(new Vector3(point.x,point.y,t.position.z),Quaternion.Euler(0,0,angle));
+    }
+    static float Curve(float delta,float from,float to,float u){
+        // Limit slopes at a reversal so the curve never passes its end points.
+        if(Mathf.Abs(delta)<.00001f)return delta*u;
+        float a=Mathf.Clamp(from/delta,0,2),z=Mathf.Clamp(to/delta,0,2);
+        return delta*u*(a+u*(3-2*a-z+u*(a+z-2)));
+    }
+    void Evaluate(Part b,float time,out Vector2 point,out float angle){
+        var path=b.trail;
+        var end=b.latest;
+        if(time>=end.at){
+            point=end.point;angle=end.angle;
+            if(end.hit || !scene || scene.Paused || b.originalType!=RigidbodyType2D.Dynamic)return;
+            float age=time-end.at;
+            float horizon=Mathf.Clamp(playback.period*2.35f,.07f,.115f);
+            float lead=Mathf.Min(age,horizon);
+            point+=Vector2.ClampMagnitude(end.speed*lead,1.5f);
+            angle+=Mathf.Clamp(end.spin*lead,-60,60);
+            return;
+        }
+        var a=path.samples[0];
+        for(int i=1;i<path.count;i++){
+            var z=path.samples[i];
+            if(z.at<time){a=z;continue;}
+            float dt=z.at-a.at,u=Mathf.Clamp01((time-a.at)/dt);
+            float turn=Mathf.DeltaAngle(a.angle,z.angle);
+            if(a.hit || z.hit || (a.speed==Vector2.zero && z.speed==Vector2.zero && a.spin==0 && z.spin==0)){
+                point=Vector2.Lerp(a.point,z.point,u);angle=a.angle+turn*u;return;
+            }
+            float expected=(a.spin+z.spin)*.5f*dt;
+            if(Mathf.Abs(expected)>150 && dt<.25f)turn+=360*Mathf.Round((expected-turn)/360);
+            point=a.point+new Vector2(Curve(z.point.x-a.point.x,a.speed.x*dt,z.speed.x*dt,u),
+                Curve(z.point.y-a.point.y,a.speed.y*dt,z.speed.y*dt,u));
+            angle=a.angle+Curve(turn,a.spin*dt,z.spin*dt,u);
+            return;
+        }
+        point=a.point;angle=a.angle;
+    }
+    void Predict(Part b,float time){
+        var path=b.trail;
+        if(path==null){
+            var tr=b.rb.transform;
+            if(((Vector2)tr.position-b.pos).sqrMagnitude>.000001f || Mathf.Abs(Mathf.DeltaAngle(tr.eulerAngles.z,b.angle))>.01f)SetPose(b,b.pos,b.angle);
+            return;
+        }
+        Vector2 point;float angle;Evaluate(b,time,out point,out angle);
+        float weight=1-Mathf.SmoothStep(0,1,(time-path.correctAt)/.065f);
+        SetPose(b,point+path.correction*weight,angle+path.rotation*weight);
+        if(time>=b.latest.at && weight==0 && b.latest.speed==Vector2.zero && b.latest.spin==0)b.trail=null;
     }
 }
 }

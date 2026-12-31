@@ -99,7 +99,7 @@ public sealed partial class Link {
             foreach(var b in item.parts)if(b.rb){
                 if(b.stamp!=0){b.rb.position=b.pos;b.rb.rotation=b.angle;}
                 RestoreEnergy(b);
-                b.rb.bodyType=b.originalType;
+                b.rb.bodyType=b.originalType;b.rb.interpolation=b.interpolation;b.trail=null;
                 if(b.originalType==RigidbodyType2D.Dynamic && b.stamp!=0){
                     b.rb.velocity=b.lastVelocity;b.rb.angularVelocity=b.lastSpin;
                 }
@@ -128,7 +128,7 @@ public sealed partial class Link {
                 foreach(var item in world.Values){
                     if(item.root)CatalogBehaviour.SpawnedGameObjects.Remove(item.root);
                     foreach(var b in item.parts)if(b.rb){
-                        b.originalType=b.rb.bodyType;b.pos=b.rb.position;b.angle=b.rb.rotation;
+                        b.interpolation=b.rb.interpolation;b.rb.interpolation=RigidbodyInterpolation2D.None;b.originalType=b.rb.bodyType;b.pos=b.rb.position;b.angle=b.rb.rotation;
                         b.lastVelocity=b.rb.velocity;b.lastSpin=b.rb.angularVelocity;
                         b.receivedStatus=false;b.stamp=0;b.rb.bodyType=RigidbodyType2D.Kinematic;
                     }

@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PPGO • GitHub Releases")]
 [assembly: AssemblyProduct("PPGO")]
-[assembly: AssemblyVersion("0.6.7.0")]
+[assembly: AssemblyVersion("0.6.8.0")]
 public static partial class Package {
     public const string Game="People Playground", Mod=@"BepInEx\plugins\PPGO.dll", Docs=@"BepInEx\PPGO-Licenses\";
     const string GameHash="D27C34AE29805CD1EBC4419F8C6BA3621357C7BA38FF16706FB6E85674DD1D97";
