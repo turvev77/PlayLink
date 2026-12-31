@@ -11,6 +11,7 @@ public sealed partial class Link {
         public BloodContainer tank;public Joint2D[] joints;
         public bool contact,wasMoving;public float networkCharge;public bool networkFire;
         public RigidbodyType2D originalType;
+        public bool userFrozen;
         public Vector2 lastVelocity;public float lastSpin;
         public byte[] marks;
         public bool marksDirty;
@@ -396,7 +397,7 @@ public sealed partial class Link {
         if(requested!=0){
             int part=r.ReadByte();if(!world.TryGetValue(requested,out target) || part>=target.parts.Length)return;
             picked=target.parts[part];if(!picked.phys || !picked.phys.Selectable)return;
-        }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){p.held.rotation+=a==Act.RotateL?15:-15;return;}
+        }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){if(CanTurn(p.held))p.held.rotation+=a==Act.RotateL?15:-15;else Release(p);return;}
         else if(a==Act.Hold && p.held){
             BodyAddress addr;
             if(!addresses.TryGetValue(p.held,out addr) || !world.TryGetValue(addr.id,out target))return;
@@ -418,10 +419,10 @@ public sealed partial class Link {
             }
             nearby.Clear();
         }
-        if(picked==null || !picked.rb || !picked.phys || (!(a==Act.Grab && !scene.Paused && picked.rb.bodyType==RigidbodyType2D.Dynamic) && peers.Any(q=>q!=p && q.held==picked.rb)))return;
+        if(picked==null || !picked.rb || !picked.phys || (a!=Act.Freeze && !(a==Act.Grab && !scene.Paused && picked.rb.bodyType==RigidbodyType2D.Dynamic) && peers.Any(q=>q!=p && q.held==picked.rb)))return;
         var body=picked.rb;
         switch(a){
-            case Act.Grab:Release(p);if(body.GetComponentInChildren<Undraggable>())return;p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
+            case Act.Grab:Release(p);if(!Movable(body) || body.GetComponentInChildren<Undraggable>())return;p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
                 BeginGrab(p,pos);
                 break;
             case Act.Ignite:picked.phys.Ignite(false);break;
@@ -432,9 +433,9 @@ public sealed partial class Link {
             case Act.Hold:p.usingBody=picked.phys;p.useUntil=Now+.45f;UseOnce(picked.phys);break;
             case Act.Use:UseOnce(picked.phys);break;
             case Act.Delete:if(p.delete && picked.phys.Deletable){target.root.SendMessage("OnUserDelete",SendMessageOptions.DontRequireReceiver);CatalogBehaviour.SpawnedGameObjects.Remove(target.root);Destroy(target.root);}break;
-            case Act.Freeze:body.bodyType=body.bodyType==RigidbodyType2D.Dynamic?RigidbodyType2D.Static:RigidbodyType2D.Dynamic;break;
-            case Act.RotateL:body.rotation+=15;break;
-            case Act.RotateR:body.rotation-=15;break;
+            case Act.Freeze:ToggleFreeze(picked);break;
+            case Act.RotateL:if(CanTurn(body))body.rotation+=15;break;
+            case Act.RotateR:if(CanTurn(body))body.rotation-=15;break;
         }
     }
 }

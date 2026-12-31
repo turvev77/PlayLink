@@ -38,7 +38,7 @@ public sealed partial class Link {
                     w.Write(Safe(b.rb.gravityScale,1000));Unit(w,p?p.BurnProgress:0);
                     w.Write(Safe(b.rb.mass,1000000));w.Write(Safe(b.rb.drag,1000000));w.Write(Safe(b.rb.angularDrag,1000000));
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
-                    w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)));
+                    w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)|(b.rb.bodyType==RigidbodyType2D.Static && b.rb.GetComponent<FreezeBehaviour>()?64:0)));
                     w.Write(Safe(machine?machine.Health:0,1000000));
                     var map=p?p.LocalFirePropagationMap:null;
                     int points=map && map.Points!=null && map.Points.Length<=255?map.Points.Length:0;
@@ -132,6 +132,7 @@ public sealed partial class Link {
                     else SetMachine(b,damaged,mhp);
                 }
                 if(b.destruct)b.destruct.broken=(flags&2)!=0;
+                b.userFrozen=(attr&64)!=0;
                 b.originalType=(flags&8)!=0?RigidbodyType2D.Static:(flags&16)!=0?RigidbodyType2D.Kinematic:RigidbodyType2D.Dynamic;
                 b.rb.bodyType=RigidbodyType2D.Kinematic;b.rb.simulated=true;
             }

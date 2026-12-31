@@ -96,6 +96,26 @@ public sealed partial class Link {
         if(p.hand)Destroy(p.hand.gameObject);
         p.hand=null;p.grip=null;p.held=null;p.turn=0;p.holdingAngle=false;
     }
+    static bool Movable(Rigidbody2D body){
+        return body && body.simulated && body.bodyType==RigidbodyType2D.Dynamic &&
+            !body.GetComponent<FreezeBehaviour>() && body.constraints!=RigidbodyConstraints2D.FreezeAll;
+    }
+    static bool CanTurn(Rigidbody2D body){
+        return Movable(body) && (body.constraints & RigidbodyConstraints2D.FreezeRotation)==0;
+    }
+    void ToggleFreeze(Part part){
+        var body=part.rb;var frozen=body.GetComponent<FreezeBehaviour>();
+        if(!frozen && body.bodyType!=RigidbodyType2D.Dynamic)return;
+        foreach(var player in peers)if(player.held==body)Release(player);
+        if(frozen){
+            Destroy(frozen);
+            body.gameObject.BroadcastMessage("OnUserUnfreeze",SendMessageOptions.DontRequireReceiver);
+        }else{
+            body.gameObject.AddComponent<FreezeBehaviour>();
+            body.gameObject.BroadcastMessage("OnUserFreeze",SendMessageOptions.DontRequireReceiver);
+        }
+        part.detailDue=part.resend=0;
+    }
     void BeginGrab(Peer p,Vector2 pos){
         var h=p.hand=new GameObject("PPGO Drag").AddComponent<Rigidbody2D>();
         h.position=pos;h.transform.position=pos;h.gravityScale=0;h.freezeRotation=true;
@@ -108,7 +128,9 @@ public sealed partial class Link {
         if(!host || !scene || scene.Paused)return;
         foreach(var p in peers){
             if(!p.hand || !p.grip || !p.held || !p.edit || Now-p.lastPointer>.65f)continue;
+            if(!Movable(p.held)){Release(p);continue;}
             if((p.pointer-p.hand.position).sqrMagnitude<1)p.hand.velocity*=.9f;
+            if(!CanTurn(p.held)){p.grip.useMotor=false;continue;}
             if(p.turn!=0)p.holdingAngle=true;
             if(p.holdingAngle){
                 var motor=p.grip.motor;motor.maxMotorTorque=1000;motor.motorSpeed=p.turn;
@@ -118,10 +140,10 @@ public sealed partial class Link {
     }
     void MoveGrabs(){
         foreach(var p in peers){
-            if(!p.held || !p.hand || !p.grip || !p.edit || Now-p.lastPointer>.65f){Release(p);continue;}
+            if(!Movable(p.held) || !p.hand || !p.grip || !p.edit || Now-p.lastPointer>.65f){Release(p);continue;}
             var rb=p.held;
             if(scene.Paused && peers.TakeWhile(other=>other!=p).Any(other=>other.held==rb)){Release(p);continue;}
-            if(!scene.Paused && rb.bodyType==RigidbodyType2D.Dynamic){
+            if(!scene.Paused){
                 p.hand.AddForce((p.pointer-p.hand.position)*(Time.deltaTime*60*1950*p.hand.mass));
                 continue;
             }
@@ -140,6 +162,10 @@ public sealed partial class Link {
                     if(group.Contains(j.connectedBody))group.Add(j.attachedRigidbody);
                 }
             }while(group.Count!=before);
+            // Paused transforms bypass the physics solver. Never translate a fixed anchor
+            // indirectly, or pull a connected assembly apart by moving only one side.
+            if(group.Any(body=>!Movable(body) || (body.constraints & RigidbodyConstraints2D.FreezePosition)!=0 ||
+                (angle!=0 && !CanTurn(body)))){Release(p);continue;}
             var q=Quaternion.Euler(0,0,angle);
             var poses=group.Select(b=>new {body=b,pos=p.pointer+(Vector2)(q*(b.position-pivot)),rot=b.rotation+angle}).ToArray();
             foreach(var pose in poses){pose.body.position=pose.pos;pose.body.rotation=pose.rot;}

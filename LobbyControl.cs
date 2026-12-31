@@ -99,6 +99,9 @@ public sealed partial class Link {
             foreach(var b in item.parts)if(b.rb){
                 if(b.stamp!=0){b.rb.position=b.pos;b.rb.rotation=b.angle;}
                 RestoreEnergy(b);
+                var freeze=b.rb.GetComponent<FreezeBehaviour>();
+                if(b.userFrozen && !freeze)b.rb.gameObject.AddComponent<FreezeBehaviour>();
+                else if(freeze && b.originalType==RigidbodyType2D.Dynamic)Destroy(freeze);
                 b.rb.bodyType=b.originalType;b.rb.interpolation=b.interpolation;b.trail=null;
                 if(b.originalType==RigidbodyType2D.Dynamic && b.stamp!=0){
                     b.rb.velocity=b.lastVelocity;b.rb.angularVelocity=b.lastSpin;
