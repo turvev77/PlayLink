@@ -74,7 +74,7 @@ public sealed partial class Link {
             if(target==null)PublishMarks(item);
             if(target==null && count>120 && e.simple && item.devices.Length==0){
                 if(e.poll>Now && e.repeat>Now)continue;
-                e.poll=Now+.16f+(item.id%7)*.011f;
+                e.poll=Now+(count>500 && item.parts.Length==1 && Resting(item.parts[0])?.55f:.16f)+(item.id%7)*.011f;
             }
             SendExtra(item,e,target);
             ms.SetLength(0);

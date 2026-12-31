@@ -16,7 +16,7 @@ public sealed partial class Link {
     static void Unit(BinaryWriter w,float value){w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(Safe(value,1))*255));}
     void PublishDetails(){
         PublishEffects();
-        if(Now>=nextWires){nextWires=Now+.1f;PublishCables();}
+        if(Now>=nextWires){nextWires=Now+(count>1000?.2f:.1f);PublishCables();}
         if(Now<nextDetails)return;
         nextDetails=Now+sendLoad*(count>120?.34f:.19f);
         WriteDetails(null);
@@ -29,6 +29,9 @@ public sealed partial class Link {
                 if(!item.root)continue;
                 for(int i=0;i<item.parts.Length;i++){
                     var b=item.parts[i];if(!b.rb)continue;
+                    if(target==null && count>500 && b.lastDetails!=null && b.detailDue>Now &&
+                        !b.machine && !b.destruct && !b.tank && b.joints.Length==0 && Resting(b) &&
+                        b.phys && !b.phys.OnFire && (serialDetails+(uint)item.id)%3!=0)continue;
                     var l=b.limb;var p=b.phys;var machine=b.machine;
                     int start=(int)ms.Position;
                     w.Write(item.id);w.Write((byte)i);Scale(w,item.root.transform);Scale(w,b.rb.transform);

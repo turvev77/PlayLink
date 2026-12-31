@@ -278,7 +278,7 @@ public sealed partial class Link {
         c.Invisible=r.ReadBoolean();c.WireWidth=Mathf.Clamp(width,.001f,100);c.WireColor=color;
         if(c.lineRenderer){c.SetThickness(c.WireWidth);c.SetColor(color);}
         var joint=c.untypedJoint;
-        joint.anchor=anchor;joint.connectedAnchor=end;
+        joint.enableCollision=collision;joint.anchor=anchor;joint.connectedAnchor=end;
         if(joint is DistanceJoint2D)((DistanceJoint2D)joint).distance=len;
         if(joint is SpringJoint2D)((SpringJoint2D)joint).distance=len;
     }

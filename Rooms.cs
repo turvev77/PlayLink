@@ -90,8 +90,8 @@ public sealed partial class Link {
             }
             room=done.Result;var l=room.Value;
             if(creating){
-                if(!Global.main || !MapLoaderBehaviour.CurrentMap || !(discoverable?l.SetPublic():l.SetFriendsOnly()) || !l.SetData("access",discoverable?"public":"friends") || !l.SetData("title",Wire.Clean(MapLoaderBehaviour.CurrentMap.name,48)) || !l.SetData("ppgo",Wire.LobbyVersion) ||
-                    !PublishMods(l) || !l.SetData("map",MapKey(MapLoaderBehaviour.CurrentMap)) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
+                if(!Global.main || !LoadedMap || !(discoverable?l.SetPublic():l.SetFriendsOnly()) || !l.SetData("access",discoverable?"public":"friends") || !l.SetData("title",Wire.Clean(LoadedMap.name,48)) || !l.SetData("ppgo",Wire.LobbyVersion) ||
+                    !PublishMods(l) || !l.SetData("map",MapKey(LoadedMap)) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
                 l.SetJoinable(true);host=true;
@@ -101,7 +101,7 @@ public sealed partial class Link {
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 discoverable=l.GetData("access")=="public";
                 if((!discoverable && !l.Owner.IsFriend) || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.6.6");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.6.7");LeaveRoom();return;
                 }
                 LoadBans(l.GetData("blocked"));
                 if(!CanJoin(SteamClient.SteamId.Value)){LeaveRoom();RoomFailure("Доступ к комнате закрыт");return;}
@@ -109,7 +109,7 @@ public sealed partial class Link {
                 Trace("joined lobby");tab=0;
                 if(!Global.main){
                     startingScene=true;loadStart=Now;status="Загрузка карты…";
-                }else{Add(l.Owner);AwaitCleanScene(FindMap(l.GetData("map")));}
+                }else{Add(l.Owner);JoinMap(FindMap(l.GetData("map")));}
             }
         }
         if(!room.HasValue)return;
@@ -117,7 +117,7 @@ public sealed partial class Link {
         if(startingScene){
             if(Now-Mathf.Abs(loadStart)>90){LeaveRoom();status="Карта не загрузилась";return;}
             if(Global.main && CatalogBehaviour.Main && MapLoaderBehaviour.CurrentMap){
-                startingScene=false;Add(lobby.Owner);
+                startingScene=false;Add(lobby.Owner);JoinMap(FindMap(lobby.GetData("map")));
             }else if(loadStart>=0 && MapRegistry.GetAllMaps().Any()){
                 var map=FindMap(lobby.GetData("map"));
                 if(!map){LeaveRoom();status="Карта недоступна";return;}
@@ -126,7 +126,14 @@ public sealed partial class Link {
             return;
         }
         if(Now<poll)return;poll=Now+1;
-        ChangeOwner(lobby);if(!room.HasValue)return;
+        ChangeOwner(lobby);if(!room.HasValue || loadingScene || pendingMap)return;
+        if(LoadedMap && host && lobby.GetData("map")!=MapKey(LoadedMap)){
+            lobby.SetData("map",MapKey(LoadedMap));lobby.SetData("title",Wire.Clean(LoadedMap.name,48));
+        }
+        if(Guest && peers[0].ready && LoadedMap && lobby.GetData("map")!=MapKey(LoadedMap)){
+            var target=FindMap(lobby.GetData("map"));
+            if(target)JoinMap(target);
+        }
         if(host){
             var members=lobby.Members.ToArray();
             foreach(var f in members)if(f.Id.Value!=SteamClient.SteamId.Value && (discoverable || f.IsFriend || inheritedRoom) && CanJoin(f.Id.Value) && !peers.Any(p=>p.id==f.Id.Value))Add(f);

@@ -24,7 +24,7 @@ public sealed partial class Link {
     static Requirement[] Requirements(){
         var result=new Dictionary<string,Requirement>(StringComparer.Ordinal);
         foreach(var mod in ModLoaderRegistry.Mods){
-            if(!mod.IsEnabled || mod.HasErrors || mod.Info==null || string.IsNullOrEmpty(mod.Info.Identifier))continue;
+            if(mod.Loader is RegistryEntry || !mod.IsEnabled || mod.HasErrors || mod.Info==null || string.IsNullOrEmpty(mod.Info.Identifier))continue;
             var info=mod.Info;ulong workshop=0;
             if(mod.File!=null){
                 for(var folder=mod.File.Directory;folder!=null && folder.Parent!=null;folder=folder.Parent){

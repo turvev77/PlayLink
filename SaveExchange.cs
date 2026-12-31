@@ -16,6 +16,8 @@ public sealed partial class Link {
     Parcel inbox;
     string inboxFrom;
     void SavePage(){
+        Choice("diagnostics",Diagnostics);
+        if(host)Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);
         Choice("share selection",ShareSelection);
         if(offered!=null)Choice("copy shared build",AcceptSelection);
         var catalog=CatalogBehaviour.Main;
@@ -26,7 +28,7 @@ public sealed partial class Link {
         }
         if(catalog && catalog.SelectedContraption!=null && catalog.SelectedContraptionMetaData!=null){
             Choice("send "+Wire.Clean(catalog.SelectedContraptionMetaData.Name,26),()=>Go(10));
-        }else Choice("select a save in the catalog",null);
+        }
         BackRow();
     }
     void ChooseRecipient(){
@@ -106,7 +108,7 @@ public sealed partial class Link {
         if(inbox!=null){Receipt(p,key,false);return;}
         Peer origin=null;if(!host && address!=0)otherPlayers.TryGetValue(address,out origin);
         inboxFrom=origin!=null?origin.name:(!host && address!=0?"player":p.name);
-        inbox=file;Receipt(p,key,true);Log("Постройка от "+inboxFrom+" · multiplayer → saves");
+        inbox=file;Receipt(p,key,true);Log("Постройка от "+inboxFrom+" · multiplayer → settings");
         if(open)BuildPage();
     }
     static string LocalSaveName(string title){

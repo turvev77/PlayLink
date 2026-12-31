@@ -63,15 +63,15 @@ public sealed partial class Link {
     void PublishPreview(){
         if(Now<nextPreview || peers.Count==0)return;
         nextPreview=Now+.08f;
-        var ids=SelectedIds(24);var tool=CurrentTool();LineRenderer line=null;
+        var tool=CurrentTool();LineRenderer line=null;
         if(tool is FixedWireTool || tool is DistanceWireTool || tool is SpringJointWireTool)
             {
                 var field=AccessTools.Field(tool.GetType(),"lineRenderer");
                 if(field!=null)line=field.GetValue(tool) as LineRenderer;
             }
         bool wire=line && line.enabled && line.gameObject.activeInHierarchy && line.positionCount>=2 && Input.GetMouseButton(0);
-        if(!wire && ids.Length==0)return;
-        var v=new Sketch{ids=ids,wire=wire};
+        if(!wire)return;
+        var v=new Sketch{ids=new int[0],wire=true};
         if(wire){
             v.a=line.GetPosition(0);v.b=line.GetPosition(line.positionCount-1);
             if(!line.useWorldSpace){v.a=line.transform.TransformPoint(v.a);v.b=line.transform.TransformPoint(v.b);}
@@ -106,16 +106,6 @@ public sealed partial class Link {
         var old=GUI.color;GUI.color=new Color(.18f,.92f,1,.75f);
         foreach(var v in sketches.Values)if(v.until>Now){
             if(v.wire)Stroke(ScreenPoint(v.a),ScreenPoint(v.b));
-            foreach(int id in v.ids){
-                Item item;if(!world.TryGetValue(id,out item)||!item.root)continue;
-                var bounds=new Bounds(item.root.transform.position,Vector3.zero);
-                foreach(var part in item.parts)if(part.rb){
-                    var c=part.rb.GetComponent<Collider2D>();if(c)bounds.Encapsulate(c.bounds);
-                }
-                var a=ScreenPoint(bounds.min);var b=ScreenPoint(bounds.max);
-                var c1=new Vector2(a.x,b.y);var c2=new Vector2(b.x,a.y);
-                Stroke(a,c1);Stroke(c1,b);Stroke(b,c2);Stroke(c2,a);
-            }
         }
         GUI.color=old;
     }
@@ -154,7 +144,7 @@ public sealed partial class Link {
             var states=ObjectStateConverter.Convert(ids.Select(id=>world[id].root).ToArray(),center);
             if(states.Length!=ids.Length)return;
             offered=new Clipboard(states,ContraptionOutlineSerialiser.GenerateOutline(pieces,center));
-            Log("Получена постройка · Esc → multiplayer → saves → copy shared build");
+            Log("Получена постройка · Esc → multiplayer → settings → copy shared build");
             if(host)foreach(var other in peers)if(other!=p && other.ready)SendSelection(other,ids);
         }catch(Exception e){Logger.LogWarning(e.Message);}
     }

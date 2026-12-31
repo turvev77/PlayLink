@@ -8,13 +8,13 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.6")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.7")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
         public Parcel outgoing,partialSave;public float nextParcel,receiptUntil,nextReceipt;
         public long waitingToken,returnKey;public Peer returnPeer;
-        public byte tint;public float zoom,pinDue;
+        public byte tint;public float zoom;
         public bool clear=true,spectating,savedEdit,savedSpawn,savedDelete,savedClear;
         public int limit=Wire.MaxObjects,maxBytes=Wire.MaxBuildBytes;
         public int retries;public float handoff;public long transferId;public uint transferObjects,transferWires;
@@ -51,7 +51,7 @@ public sealed partial class Link : BaseUnityPlugin {
     bool Active { get {return host || Guest;} }
     float Now { get {return Time.realtimeSinceStartup;} }
     static long Token(){return BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;}
-    string Match { get {return GameInfo.Version+"@"+MapKey(MapLoaderBehaviour.CurrentMap);} }
+    string Match { get {return GameInfo.Version+"@"+MapKey(LoadedMap);} }
     void Awake(){
         self=this;
         hooks=new Harmony("ppgo.ppg.coop");
@@ -70,6 +70,10 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(PhysicalBehaviour),"OnCollisionEnter2D","Contact",new[]{typeof(Collision2D)});
             PatchBuilding();PatchChatKeys();
 
+            hooks.Patch(AccessTools.Method(typeof(MapLoaderBehaviour),"InstantiateMap"),null,new HarmonyMethod(typeof(Link),"BuiltMap"));
+            hooks.Patch(AccessTools.Method(typeof(Global),"Update"),transpiler:new HarmonyMethod(typeof(Link),"KeepSimulation"));
+            multiplayerEnabled=Config.Bind("General","Enabled",true,"Show multiplayer").Value;
+            ModLoaderRegistry.AddLoader(new RegistryEntry(this));
             Logger.LogInfo("PPGO ready. Multiplayer / game "+GameInfo.Version);
         } catch(Exception e){Logger.LogError(e);hooks.UnpatchSelf();}
     }
@@ -120,7 +124,7 @@ public sealed partial class Link : BaseUnityPlugin {
         status="Ожидание второго игрока…";
     }
     void Remove(Peer p,string reason,bool send=true){
-        sketches.Remove(p.id);if(following==p)following=null;
+        sketches.Remove(p.id);
         if(!peers.Contains(p))return;
         if(SteamClient.IsValid){
             try{
@@ -246,7 +250,7 @@ public sealed partial class Link : BaseUnityPlugin {
     float sendLoad=1f;
     void Update(){
         try{
-            if(quitting)return;
+            if(quitting || !multiplayerEnabled)return;
             BindContinuous();
             ChatTick();
             MenuTick();
@@ -268,7 +272,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
             }
             if(!Active)return;
-            if(host && Now>=scanAt){scanAt=Now+(count>500?.19f:.09f);Scan();}
+            if(host && Now>=scanAt){scanAt=Now+(count>1500?.28f:count>500?.19f:.09f);Scan();}
             foreach(var p in peers.ToArray()){
 
                 if(!p.ready && Now>=p.nextHello){
@@ -320,12 +324,12 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.6 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.7 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(scene && (host || (Guest && peers[0].ready)))PublishPreview();
-            if(host || (Guest && peers[0].ready))SocialTick();
+            
             if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)Heartbeat();else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
@@ -363,7 +367,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 p.nextSync=Now+1;
                 status=version!=GameInfo.Version.ToString()?"Версии игры различаются":"Гость переходит на вашу карту…";
                 Trace("map offer "+Match+" guest="+Wire.Clean(map,200));
-                Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapKey(MapLoaderBehaviour.CurrentMap));});
+                Send(p,Op.Notice,w=>{w.Write(c);w.Write(GameInfo.Version.ToString());w.Write(MapKey(LoadedMap));});
                 return;
             }
             string localMods;
@@ -437,8 +441,8 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.View:if(host)ReadView(p,r);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
             case Op.Pointers:if(!host)ReceivePointers(r);return;
-            case Op.Pin:ReadPin(p,r);return;
-            case Op.Cameras:if(!host)ReceiveViews(p,r);return;
+            case Op.Pin:return;
+            case Op.Cameras:return;
             case Op.Cursor:
                 uint seq=r.ReadUInt32(); if(!Wire.Newer(p.cursorSeq,seq))return;
                 Vector2 next=ReadPos(r);p.tint=r.ReadByte();

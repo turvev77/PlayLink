@@ -67,6 +67,8 @@ public sealed partial class Link {
             angle+=Mathf.Clamp(b.lastSpin*lead,-24,24)*f;
         }
         var t=b.rb.transform;
+        if(f>=1 && b.lastVelocity==Vector2.zero && b.lastSpin==0 &&
+            ((Vector2)t.position-pos).sqrMagnitude<.00000001f && Mathf.Abs(Mathf.DeltaAngle(t.eulerAngles.z,angle))<.001f)return;
         t.SetPositionAndRotation(new Vector3(pos.x,pos.y,t.position.z),Quaternion.Euler(0,0,angle));
     }
 }

@@ -105,7 +105,7 @@ public sealed partial class Link {
         }
     }
     void ClearWorld(){
-        pins.Clear();following=null;sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
+        sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
@@ -335,7 +335,6 @@ public sealed partial class Link {
     }
     void LateUpdate(){
         FinishChatFrame();
-        if(Active && following!=null && scene && !scene.GetPausedMenu())Focus(following,true);
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             float time=Now;
@@ -372,7 +371,16 @@ public sealed partial class Link {
         if(Input.GetKeyDown(KeyCode.Comma))ActionPacket(p,Act.RotateL,pos);
         if(Input.GetKeyDown(KeyCode.Period))ActionPacket(p,Act.RotateR,pos);
     }
-    void ActionPacket(Peer p,Act a,Vector2 pos){Send(p,Op.Action,w=>{w.Write((byte)a);WritePos(w,pos);});}
+    void ActionPacket(Peer p,Act a,Vector2 pos){
+        var hover=SelectionController.Main==null?null:SelectionController.Main.CurrentlyUnderMouse;
+        BodyAddress addr=default(BodyAddress);
+        bool direct=(a==Act.Grab || (!drag && (a==Act.Hold || a==Act.Freeze))) &&
+            hover && hover.rigidbody && addresses.TryGetValue(hover.rigidbody,out addr);
+        Send(p,Op.Action,w=>{
+            w.Write((byte)a);WritePos(w,pos);
+            if(direct){w.Write(addr.id);w.Write(0f);w.Write((byte)addr.slot);}
+        });
+    }
     // DragTool uses the direct channel. ForceSendUse would also trigger reverse and auxiliary channels.
     void UseOnce(PhysicalBehaviour body){
         var go=body.gameObject;
@@ -380,6 +388,7 @@ public sealed partial class Link {
         Utils.Activations.SendOnce(activation,body);
         go.BroadcastMessage("Use",activation,SendMessageOptions.DontRequireReceiver);
     }
+    readonly List<Collider2D> nearby=new List<Collider2D>(32);
     void Apply(Peer p,BinaryReader r){
         Act a=(Act)r.ReadByte();var pos=ReadPos(r);
         if(a==Act.Hold)p.usingBody=null;
@@ -388,17 +397,32 @@ public sealed partial class Link {
         int requested=r.BaseStream.Position<r.BaseStream.Length?r.ReadInt32():0;
         float value=requested!=0?Wire.Number(r,1000000):0;
         if(!p.edit || a>Act.Hold)return;
-        Part picked=null;Item target=null;float best=0.25f*0.25f;
-        foreach(var item in world.Values)foreach(var part in item.parts){
-            if(!part.rb || !part.phys || !part.phys.Selectable || !part.rb.gameObject.activeInHierarchy)continue;
-            float d=(part.rb.ClosestPoint(pos)-pos).sqrMagnitude;
-            if(d<best){best=d;picked=part;target=item;}
-        }
-        if(a==Act.Hold && p.held) picked=world.Values.SelectMany(o=>o.parts).FirstOrDefault(b=>b.rb==p.held);
+        Part picked=null;Item target=null;
         if(requested!=0){
             int part=r.ReadByte();if(!world.TryGetValue(requested,out target) || part>=target.parts.Length)return;
             picked=target.parts[part];if(!picked.phys || !picked.phys.Selectable)return;
         }else if(p.held && (a==Act.RotateL || a==Act.RotateR)){p.held.rotation+=a==Act.RotateL?15:-15;return;}
+        else if(a==Act.Hold && p.held){
+            BodyAddress addr;
+            if(!addresses.TryGetValue(p.held,out addr) || !world.TryGetValue(addr.id,out target))return;
+            picked=target.parts[addr.slot];
+        }else{
+            float best=.25f*.25f;
+            int bestSlot=int.MaxValue;
+            nearby.Clear();
+            Physics2D.OverlapCircle(pos,.25f,new ContactFilter2D().NoFilter(),nearby);
+            foreach(var collider in nearby){
+                var rb=collider.attachedRigidbody;BodyAddress addr;Item item;
+                if(!rb || !addresses.TryGetValue(rb,out addr) || !world.TryGetValue(addr.id,out item))continue;
+                var part=item.parts[addr.slot];
+                if(!part.phys || !part.phys.Selectable)continue;
+                float distance=(collider.ClosestPoint(pos)-pos).sqrMagnitude;
+                if(distance<best || (distance==best && target!=null && (item.id<target.id || (item==target && addr.slot<bestSlot)))){
+                    best=distance;bestSlot=addr.slot;picked=part;target=item;
+                }
+            }
+            nearby.Clear();
+        }
         if(picked==null || !picked.rb || !picked.phys || (!(a==Act.Grab && !scene.Paused && picked.rb.bodyType==RigidbodyType2D.Dynamic) && peers.Any(q=>q!=p && q.held==picked.rb)))return;
         var body=picked.rb;
         switch(a){

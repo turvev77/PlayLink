@@ -72,20 +72,25 @@ public sealed partial class Link {
         float x=Mathf.Round(v.x),y=Mathf.Round(Screen.height-v.y);
         float scale=Mathf.Clamp(Screen.height/1440f,.88f,1.65f);
         var saved=GUI.color;
-        GUI.color=color;
-        GUI.DrawTexture(new Rect(x,y,11*scale,16*scale),pointerIcon);
         var label=new GUIContent(p.name);
         var size=GUI.skin.label.CalcSize(label);
         float left=x+12*scale;
         if(left+size.x>Screen.width)left=x-size.x-3;
         var box=new Rect(Mathf.Max(0,left),Mathf.Min(y+8*scale,Screen.height-size.y-2),size.x+1,size.y+1);
+        var catalog=scene.CatalogToggleBehaviour;
+        if(catalog && catalog.ToToggle && catalog.ToToggle.gameObject.activeInHierarchy){
+            var rt=catalog.ToToggle;var cam=catalog.Canvas.renderMode==RenderMode.ScreenSpaceOverlay?null:catalog.Canvas.worldCamera;
+            Vector2 a=RectTransformUtility.WorldToScreenPoint(cam,rt.TransformPoint(rt.rect.min)),b=RectTransformUtility.WorldToScreenPoint(cam,rt.TransformPoint(rt.rect.max));
+            if(new Rect(a.x,Screen.height-b.y,b.x-a.x,b.y-a.y).Overlaps(Rect.MinMaxRect(Mathf.Min(x,box.x),y,Mathf.Max(x+11*scale,box.xMax),box.yMax)))return;
+        }
+        GUI.color=color;GUI.DrawTexture(new Rect(x,y,11*scale,16*scale),pointerIcon);
         GUI.color=Color.black;GUI.Label(new Rect(box.x+1,box.y+1,box.width,box.height),label);
         GUI.color=color;GUI.Label(box,label);
         GUI.color=saved;
     }
     void OnGUI(){
         if(!Active || !scene || !scene.camera || open || scene.GetPausedMenu())return;
-        DrawPins();
+        if(Event.current.type!=EventType.Repaint)return;
         DrawConnection();if(scene)DrawBuilding();
         foreach(var p in peers)if(p.ready)DrawPointer(p,palette[p.tint%palette.Length]);
         foreach(var p in otherPlayers.Values)DrawPointer(p,palette[p.tint%palette.Length]);

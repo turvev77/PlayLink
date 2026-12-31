@@ -69,15 +69,11 @@ public sealed partial class Link {
     }
     void ConfirmClear(ClearButtonBehaviour button){
         if(DialogBox.IsAnyDialogboxOpen || !scene)return;
-        var start=scene;var session=room;bool wasHost=host;
-        var player=Guest?peers[0]:null;
-        if(player!=null && (!player.ready || !player.clear)){Log("Очистка выключена хостом");return;}
-        uint revision=player==null?0:player.sceneRevision;
-        DialogBoxManager.Dialog("Clear everything for all players?",new DialogButton("cancel",true),new DialogButton("clear everything",true,()=>{
-            if(!button || !Active || scene!=start || host!=wasHost || !Equals(session,room))return;
-            if(host)RunClear(button);
-            else if(peers[0]==player && player.ready && player.clear && player.sceneRevision==revision)Send(player,Op.Clear);
-        }));
+        if(host){RunClear(button);return;}
+        if(!Guest)return;
+        var player=peers[0];
+        if(!player.ready || !player.clear){Log("Очистка выключена хостом");return;}
+        Send(player,Op.Clear);
     }
     void RunClear(ClearButtonBehaviour button){
         clearing=true;

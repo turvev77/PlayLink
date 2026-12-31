@@ -83,7 +83,7 @@ public sealed partial class Link {
             Release(peer);
             if(SteamClient.IsValid && peer.id!=0)SteamPipe.Close(peer.id);
         }
-        peers.Clear();otherPlayers.Clear();sketches.Clear();incoming=null;pendingFrames.Clear();repair.Clear();following=null;
+        peers.Clear();otherPlayers.Clear();sketches.Clear();incoming=null;pendingFrames.Clear();repair.Clear();
         drag=usingKey=false;turnInput=0;selectedPeer=null;tab=0;
     }
     void PromoteReplica(){
@@ -147,7 +147,7 @@ public sealed partial class Link {
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
         drag=usingKey=false;turnInput=0;
         EndSnapshot(p,false);p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
-        incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();following=null;
+        incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();
     }
 }
 }

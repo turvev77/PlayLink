@@ -29,19 +29,48 @@ public sealed partial class Link {
         margin.z-=Mathf.Clamp(((RectTransform)play.transform.parent.GetComponentInParent<Canvas>().rootCanvas.transform).rect.width-260,0,240);
         text.margin=margin;
         b.onClick=new Button.ButtonClickedEvent();
-        if(action!=null)b.onClick.AddListener(()=>{if(b && b.gameObject.activeInHierarchy)action();});
+        if(action!=null)b.onClick.AddListener(()=>{
+            if(!b || !b.gameObject.activeInHierarchy)return;
+            var sound=UISoundBehaviour.Main;if(sound)sound.Blip();
+            action();
+        });
         else b.interactable=false;
         rows.Add(b);return b;
     }
     readonly Dictionary<Peer,TextMeshProUGUI> roster=new Dictionary<Peer,TextMeshProUGUI>();
     string PlayerLabel(Peer p){return Wire.Clean(p.name,18)+" · "+(p.ready?p.rtt+" ms":"…");}
-    void PlayerRow(Peer p,Action action){
-        var row=Choice(PlayerLabel(p),action);
+    void TintRow(Button row,byte tint){
+        var color=palette[tint%palette.Length];
+        var text=row.GetComponent<TextMeshProUGUI>();
         var colors=row.colors;
-        colors.normalColor=colors.disabledColor;
-        colors.selectedColor=colors.normalColor;
-        row.colors=colors;
-        roster[p]=row.GetComponent<TextMeshProUGUI>();
+        colors.normalColor=colors.disabledColor=colors.selectedColor=Color.white;
+        row.colors=colors;text.color=Color.white;
+        var margin=text.margin;
+        float size=text.fontSize;
+        margin.x+=size; text.margin=margin;
+        if(!pointerIcon)pointerIcon=MakePointer();
+        var icon=new GameObject("Cursor",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
+        icon.transform.SetParent(row.transform,false);icon.texture=pointerIcon;icon.color=color;
+        var r=icon.rectTransform;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,.5f);
+        r.sizeDelta=new Vector2(size*.58f,size*.84f);r.anchoredPosition=new Vector2(margin.x-size,0);
+        text.richText=true;
+    }
+    string ColoredName(string name,byte tint,string detail){
+        var clean=Wire.Clean(name??"",18).Replace("<","‹").Replace(">","›");
+        return "<color=#"+ColorUtility.ToHtmlStringRGB(palette[tint%palette.Length])+">"+clean+"</color><color=#929292> · "+detail+"</color>";
+    }
+    void PlayerRow(Peer p,Action action){
+        var row=Choice(PlayerLabel(p),action);TintRow(row,p.tint);
+        roster[p]=row.GetComponent<TextMeshProUGUI>();UpdatePlayer(p,roster[p]);
+    }
+    void UpdatePlayer(Peer p,TextMeshProUGUI text){
+        text.text=ColoredName(p.name,p.tint,Guest && peers[0]==p?"host · "+p.rtt+" ms":p.ready?p.rtt+" ms":"…");
+        var icon=text.GetComponentInChildren<RawImage>();if(icon)icon.color=palette[p.tint%palette.Length];
+    }
+    void OwnRow(){
+        var row=Choice("you",()=>{myColor=(byte)((myColor+1)%palette.Length);BuildPage();});
+        TintRow(row,myColor);
+        row.GetComponent<TextMeshProUGUI>().text=ColoredName(SteamClient.Name,myColor,host?"host":"you");
     }
     RectTransform rosterGap,backGap;
     void BackRow(){
@@ -88,7 +117,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab!=0)Go(0);else CloseNetwork();
+        if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -98,7 +127,7 @@ public sealed partial class Link {
         self.Back();return false;
     }
     string MenuState(){
-        return (request!=null)+"|"+Active+"|"+status+"|"+peers.Count+"|"+string.Join(",",peers.Select(x=>x.id.ToString()+x.ready).ToArray());
+        return (request!=null)+"|"+Active+"|"+status+"|"+otherPlayers.Count+"|"+peers.Count+"|"+string.Join(",",peers.Select(x=>x.id.ToString()+x.ready).ToArray());
     }
     void BuildPage(){
         if(!network || !open)return;
@@ -116,44 +145,43 @@ public sealed partial class Link {
         if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){
             Choice("steam offline",null);Choice("retry",BuildPage);BackRow();return;
         }
+        RoomPage();
+    }
+    void RoomPage(){
         if(tab==1){RoomsList();return;}
         if(!Active){
             if(tab==4){RequiredMods();return;}
             if(conflicts.Count>0)Choice("required mods",()=>Go(4));
             if(tab==5){ServerPage();return;}
-            if(tab==6){Choice("friends only",()=>StartRoom(false));Choice("public",()=>StartRoom(true));BackRow();return;}
+            if(tab==6){Choice("public",()=>StartRoom(true));Choice("friends only",()=>StartRoom(false));BackRow();return;}
             Choice("host game",()=>Go(6));
-            Choice("public games",Browse);
-            Choice("join game",()=>Go(1));BackRow();return;
+            Choice("join game",()=>Go(1));
+            Choice("public games",Browse);BackRow();return;
         }
         if(tab==9){SavePage();return;}
         if(tab==10){ChooseRecipient();return;}
-        if(tab==7){ViewMenu();return;}
-        if(tab==8 && viewPlayer!=null){CameraPage();return;}
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
         if(tab==3 && host && peers.Contains(selectedPeer)){
             ManagePlayer(selectedPeer);return;
         }
         if(host){
-            Choice(Wire.Clean(SteamClient.Name,18)+" · host",null);
+            OwnRow();
             if(listPage*4>=peers.Count)listPage=0;
             foreach(var p in peers.Skip(listPage*4).Take(4).ToArray()){
                 var player=p;
                 PlayerRow(player,()=>{selectedPeer=player;Go(3);});
             }
             if(peers.Count>4)Choice(listPage==0?"more players":"previous players",()=>{listPage=1-listPage;BuildPage();});
-            SeparateRoster();
-            Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);
             Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
         }else if(Guest){
             var p=peers[0];
-            PlayerRow(p,null);SeparateRoster();
+            PlayerRow(p,null);OwnRow();
+            foreach(var q in otherPlayers.Values.Where(x=>Now-x.lastPointer<2).Take(6))PlayerRow(q,null);
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
-        Choice("cursor and camera",()=>Go(7));
-        Choice(inbox==null?"saves":"saves · 1",()=>Go(9));
-        Choice("diagnostics",Diagnostics);
+        SeparateRoster();
         Choice(host?"close game room":"disconnect",()=>{Stop();CloseNetwork();});
+        Choice("settings",()=>Go(9));
         BackRow();
     }
     void RoomsList(){
@@ -194,6 +222,9 @@ public sealed partial class Link {
             network.transform.SetSiblingIndex(play.transform.GetSiblingIndex()+1);
             if(main)play.onClick.AddListener(()=>pickingMap=false);
         }
+        if(main && pickingMap && play && play.gameObject.activeInHierarchy && play.transform.lossyScale.x>.01f){
+            pickingMap=false;ShowNetwork();Go(6);return;
+        }
         if(inPause && !Global.main)return;
         if(pendingMap && !loadingScene && Guest && !open && inPause){
             Global.main.OpenPauseMenu();ShowNetwork();
@@ -204,7 +235,7 @@ public sealed partial class Link {
         if(Now>=nextMenuCheck){
             nextMenuCheck=Now+.2f;
             if(lastMenuState!=MenuState())BuildPage();
-            else foreach(var row in roster)if(row.Value)row.Value.text=PlayerLabel(row.Key);
+            else foreach(var row in roster)if(row.Value)UpdatePlayer(row.Key,row.Value);
         }
     }
 }
