@@ -75,13 +75,12 @@ public sealed partial class Link {
         if(missing.Length==0)return;
         foreach(var item in missing){
             Describe(p,item);
-            foreach(var d in item.devices)d.sent=false;
             for(int i=0;i<item.parts.Length;i++){
                 var b=item.parts[i];b.statusDue=b.resend=b.detailDue=b.woundDue=0;
                 if(b.marks!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,i,b.marks));
             }
-            if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;
         }
+        WriteEffects(p,missing);
         // Both wire types use key, present, kind, body A, slot, anchor, body B.
         var restored=new HashSet<int>(missing.Select(x=>x.id));
         foreach(var pair in p.sentWires){

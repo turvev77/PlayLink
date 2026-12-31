@@ -60,17 +60,23 @@ public sealed partial class Link {
     void PublishEffects(){
         PublishTraces();PublishStreams();
         if(Now<nextEffects)return;
-        PublishDevices();++effectSerial;nextEffects=Now+.05f;
+        nextEffects=Now+.05f;
+        WriteEffects(null,world.Values);
+    }
+    // A joining peer gets a full visual state without consuming other peers' deltas.
+    void WriteEffects(Peer target,System.Collections.Generic.IEnumerable<Item> items){
+        WriteDevices(target,items);
+        if(++effectSerial==0)++effectSerial;
         using(var batch=new MemoryStream())using(var output=new BinaryWriter(batch)){
         using(var ms=new MemoryStream(768))using(var w=new BinaryWriter(ms))
-        foreach(var item in world.Values){
+        foreach(var item in items){
             var e=item.fx;if(e==null || !item.root)continue;
-            PublishMarks(item);
-            if(count>120 && e.simple && item.devices.Length==0){
+            if(target==null)PublishMarks(item);
+            if(target==null && count>120 && e.simple && item.devices.Length==0){
                 if(e.poll>Now && e.repeat>Now)continue;
                 e.poll=Now+.16f+(item.id%7)*.011f;
             }
-            SendExtra(item,e);
+            SendExtra(item,e,target);
             ms.SetLength(0);
             {
                 w.Write(item.id);
@@ -89,8 +95,8 @@ public sealed partial class Link {
                 for(int i=0;i<e.particles.Length;i++){
                     var f=e.particles[i];
                     bool playing=f && f.gameObject.activeInHierarchy && f.isEmitting && f.emission.enabled;
-                    if(playing && !f.main.loop && (e.lastTime[i]<0 || f.time<e.lastTime[i]))e.particleCycle[i]=(byte)((e.particleCycle[i]+1)&127);
-                    e.lastTime[i]=playing?f.time:-1;
+                    if(target==null && playing && !f.main.loop && (e.lastTime[i]<0 || f.time<e.lastTime[i]))e.particleCycle[i]=(byte)((e.particleCycle[i]+1)&127);
+                    if(target==null)e.lastTime[i]=playing?f.time:-1;
                     w.Write((byte)((playing?128:0)|e.particleCycle[i]));
                     w.Write(f?Safe(f.emission.rateOverTimeMultiplier,10000):0);
                     w.Write(f?Safe(f.main.startSpeedMultiplier,10000):0);
@@ -121,18 +127,20 @@ public sealed partial class Link {
                 }
                 foreach(var t in e.rotors)w.Write(t?t.localEulerAngles.z:0);
                 bool same=Wire.SameBytes(e.previous,ms.GetBuffer(),0,(int)ms.Length);
-                if(same && e.repeat>Now)continue;
+                if(target==null && same && e.repeat>Now)continue;
                 var packet=same?e.previous:ms.ToArray();
-                e.repeat=Now+(same?RefreshVisual(item,1):.28f);
-                e.previous=packet;
-                if(batch.Length+packet.Length+18>Wire.MaxPacket){SendAnimations(batch);batch.SetLength(0);}
+                if(target==null){
+                    e.repeat=Now+(same?RefreshVisual(item,1):.28f);
+                    e.previous=packet;
+                }
+                if(batch.Length+packet.Length+18>Wire.MaxPacket){SendAnimations(batch,target);batch.SetLength(0);}
                 Wire.WriteRecord(output,packet);
             }
         }
-        SendAnimations(batch);
+        SendAnimations(batch,target);
         }
     }
-    void SendExtra(Item item,Effects e){
+    void SendExtra(Item item,Effects e,Peer target){
         if(e.extra.Length+e.more.Length==0)return;
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
             w.Write(item.id);w.Write((byte)e.extra.Length);w.Write((byte)e.more.Length);
@@ -142,6 +150,9 @@ public sealed partial class Link {
             }
             foreach(var f in e.more)w.Write(f && f.isEmitting);
             var bytes=stream.ToArray();
+            if(target!=null){
+                Send(target,Op.Extra,x=>{x.Write(effectSerial);x.Write(bytes);});return;
+            }
             bool sameExtra=e.lastExtra!=null && bytes.SequenceEqual(e.lastExtra);
             if(sameExtra && Now<e.extraDue)return;
             e.lastExtra=bytes;e.extraDue=Now+(sameExtra?RefreshVisual(item,2):.4f);
@@ -161,8 +172,8 @@ public sealed partial class Link {
             if(on)f.Play(false);else f.Stop(false,ParticleSystemStopBehavior.StopEmitting);
         }
     }
-    void SendAnimations(MemoryStream batch){
-        if(batch.Length>0)SendPacked(Op.Effect,effectSerial,batch);
+    void SendAnimations(MemoryStream batch,Peer target){
+        if(batch.Length>0)SendPacked(Op.Effect,effectSerial,batch,target);
     }
     void ReceiveEffects(BinaryReader r){
         uint seq=r.ReadUInt32();

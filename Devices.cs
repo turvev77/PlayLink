@@ -142,14 +142,19 @@ public sealed partial class Link {
         audioOwners.Remove(item.root);
         for(int i=0;i<item.guns.Length;i++)if(item.guns[i] && item.shots[i]!=null)item.guns[i].OnFire.RemoveListener(item.shots[i]);
     }
-    void PublishDevices(){
-        foreach(var item in world.Values){
+    void WriteDevices(Peer target,System.Collections.Generic.IEnumerable<Item> items){
+        foreach(var item in items){
+            if(!item.root)continue;
             for(int i=0;i<item.devices.Length;i++){
                 var d=item.devices[i];if(!d.target)continue;
-                int v=d.Read();if(d.sent && v==d.value)continue;
-                d.sent=true;d.value=v;
+                int v=d.Read();
+                if(target==null){
+                    if(d.sent && v==d.value)continue;
+                    d.sent=true;d.value=v;
+                }
                 byte slot=(byte)i;
-                All(Op.Device,w=>{w.Write(item.id);w.Write(slot);w.Write(d.kind);w.Write(v);});
+                Action<BinaryWriter> write=w=>{w.Write(item.id);w.Write(slot);w.Write(d.kind);w.Write(v);};
+                if(target!=null)Send(target,Op.Device,write);else All(Op.Device,write);
             }
         }
     }

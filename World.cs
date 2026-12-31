@@ -148,17 +148,18 @@ public sealed partial class Link {
         foreach(var set in beams.Values)foreach(var b in set)b.previous=null;
         p.usingBody=null;Release(p);Permissions(p);p.sentWires.Clear();p.inventory=null;clockNext=0;p.nextSync=Now+3;Send(p,Op.Reset,w=>w.Write(frame));
         SyncVisuals(p);
-        foreach(var item in world.Values){if(!item.root)continue;Describe(p,item);foreach(var d in item.devices)d.sent=false;for(int i=0;i<item.parts.Length;i++){
+        foreach(var item in world.Values){if(!item.root)continue;Describe(p,item);for(int i=0;i<item.parts.Length;i++){
                 var bytes=item.parts[i].marks;int slot=i;
                 if(bytes!=null)Send(p,Op.Mark,w=>WriteMarks(w,item.id,slot,bytes));
             }
-            foreach(var b in item.parts){b.woundDue=0;}if(item.fx!=null)item.fx.poll=item.fx.extraDue=item.fx.repeat=0;}
+            }
         SyncHoles(p,true);
         // Keep the new peer's initial pose and properties ordered behind its creates.
         // Leave the other peers' delta baselines and refresh timers intact.
         PublishCables();
         WriteFrames(p);
         WriteDetails(p);
+        WriteEffects(p,world.Values);
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
