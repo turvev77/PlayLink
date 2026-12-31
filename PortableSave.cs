@@ -100,12 +100,12 @@ public sealed partial class Link {
         using(var stream=new MemoryStream())using(var w=new BinaryWriter(stream)){
             w.Write((ushort)states.Length);
             foreach(var s in states){
-                w.Write(s.SpawnableAssetName);WriteTransform(w,s.Root);WriteParts(w,s.RootComponentData);
+                w.Write(s.SpawnableAssetName);WriteTransform(w,s.Root);WriteParts(w,s.RootComponentData);WriteSettings(w,s.RootComponentData);
                 if(s.Children.Count>1024 || s.ChildComponentData.Count>1024)throw new InvalidDataException();
                 w.Write((ushort)s.Children.Count);
                 foreach(var e in s.Children){w.Write(e.Key);WriteTransform(w,e.Value);}
                 w.Write((ushort)s.ChildComponentData.Count);
-                foreach(var e in s.ChildComponentData){w.Write(e.Key);WriteParts(w,e.Value);}
+                foreach(var e in s.ChildComponentData){w.Write(e.Key);WriteParts(w,e.Value);WriteSettings(w,e.Value);}
                 if(stream.Length>limit)throw new InvalidDataException();
             }
             var boxes=outline.Rectangles??new RotatedRectangle[0];if(boxes.Length>Wire.MaxBodies)throw new InvalidDataException();
@@ -117,17 +117,18 @@ public sealed partial class Link {
     }
     Clipboard DecodeSave(byte[] bytes){
         using(var r=new BinaryReader(new MemoryStream(bytes))){
-            int n=r.ReadUInt16(),budget=MaxCables+MaxLinks+Wire.MaxBodies,paths=32768;
+            int n=r.ReadUInt16(),settings=Wire.MaxBodies*8,budget=MaxCables+MaxLinks+Wire.MaxBodies,paths=32768;
             if(n<1 || n>Wire.MaxObjects)throw new InvalidDataException();
             var states=new ObjectState[n];
             for(int i=0;i<n;i++){
                 string name=Wire.Str(r,160);if(!Allowed(name,true))throw new InvalidDataException("Нет предмета "+Wire.Clean(name,50));
                 var state=states[i]=new ObjectState(name,ReadTransform(r),new Dictionary<string,TransformPrototype>());
-                state.RootComponentData=ReadParts(r,ref budget);
+                var prefab=Allowed(name,true).Prefab.transform;
+                state.RootComponentData=ReadSettings(r,prefab,"",ref settings,ReadParts(r,ref budget));
                 int children=r.ReadUInt16();if(children>1024 || (paths-=children)<0)throw new InvalidDataException();
                 for(int j=0;j<children;j++)state.Children.Add(Wire.Str(r,512),ReadTransform(r));
                 int parts=r.ReadUInt16();if(parts>1024 || (paths-=parts)<0)throw new InvalidDataException();
-                for(int j=0;j<parts;j++)state.ChildComponentData.Add(Wire.Str(r,512),ReadParts(r,ref budget));
+                for(int j=0;j<parts;j++){var path=Wire.Str(r,512);state.ChildComponentData.Add(path,ReadSettings(r,prefab,path,ref settings,ReadParts(r,ref budget)));}
             }
             int count=r.ReadUInt16();if(count>Wire.MaxBodies)throw new InvalidDataException();
             var boxes=new RotatedRectangle[count];

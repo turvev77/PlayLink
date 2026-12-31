@@ -55,7 +55,7 @@ public sealed partial class Link {
             Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
             Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
             Choice("clear: "+(p.clear?"on":"off"),()=>{p.clear=!p.clear;Permissions(p);BuildPage();});
-            Choice("items: "+p.limit,()=>{p.limit=p.limit==Wire.MaxObjects?50:p.limit==50?200:p.limit==200?1000:Wire.MaxObjects;BuildPage();});
+            Choice("items: "+p.limit,()=>{p.limit=p.limit==Wire.MaxObjects?50:p.limit==50?200:p.limit==200?1000:Wire.MaxObjects;PublishRights(p);BuildPage();});
         }
         if(p.ready && !p.spectating)Choice("transfer host",()=>Transfer(p));
         Choice("kick",()=>Moderate(p,false));

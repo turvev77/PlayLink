@@ -14,7 +14,7 @@ public sealed partial class Link {
         public int total;
         public List<Piece> pieces=new List<Piece>();
     }
-    class Piece { public Dictionary<string,TransformPrototype> children=new Dictionary<string,TransformPrototype>(); public string name;public Vector2 pos,size;public float rotation; }
+    class Piece { public ObjectState state; public Dictionary<string,TransformPrototype> children=new Dictionary<string,TransformPrototype>(); public string name;public Vector2 pos,size;public float rotation; }
     static long FileLength(ContraptionMetaData m){
         try{return m!=null && File.Exists(m.PathToDataFile)?new FileInfo(m.PathToDataFile).Length:0;}
         catch(IOException){return 0;}
@@ -75,6 +75,9 @@ public sealed partial class Link {
             for(int i=0;i<states.Length;i++){
                 if(stream.Length>Wire.MaxBuildBytes || edges.Count>MaxCables+MaxLinks){Log("Превышен размер постройки");return;}
                 var state=states[i];w.Write(state.SpawnableAssetName);WriteTransform(w,state.Root);
+                WriteSettings(w,state.RootComponentData);
+                w.Write(state.ChildComponentData.Count);
+                foreach(var c in state.ChildComponentData){w.Write(c.Key);WriteSettings(w,c.Value);}
                 CaptureComponents(i,"",state.RootComponentData,ids,edges);
                 w.Write(state.Children.Count);
                 foreach(var child in state.Children){w.Write(child.Key);WriteTransform(w,child.Value);}
@@ -182,13 +185,24 @@ public sealed partial class Link {
             plan.digest=Wire.Str(input,64);plan.fileLength=input.ReadInt64();plan.pos=ReadPos(input);plan.flip=input.ReadBoolean();plan.total=input.ReadInt32();
             if(!HasSpace(p,plan.total)){Send(p,Op.Feedback,w=>w.Write("Лимит предметов игрока"));return;}
             if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("На карте недостаточно места для постройки"));return;}
+            int settings=Wire.MaxBodies*8,paths=32768;
             for(int i=0;i<plan.total;i++){
                 var piece=new Piece{name=Wire.Str(input,200),pos=ReadPos(input),size=ReadPos(input),rotation=Wire.Number(input,1000000)};
+                var asset=Allowed(piece.name,true);if(!asset)throw new InvalidDataException("Unknown item");
+                var prefab=asset.Prefab.transform;
+                var state=piece.state=new ObjectState(piece.name,new TransformPrototype(piece.pos,piece.rotation,new Vector3(piece.size.x,piece.size.y,1)),piece.children);
+                state.RootComponentData=ReadSettings(input,prefab,"",ref settings);
+                int parts=input.ReadInt32();if(parts<0 || parts>1024 || (paths-=parts)<0)throw new InvalidDataException();
+                for(int j=0;j<parts;j++){
+                    var path=Wire.Str(input,512);
+                    var cs=ReadSettings(input,prefab,path,ref settings);
+                    if(cs.Length!=0)state.ChildComponentData.Add(path,cs);
+                }
                 int children=input.ReadInt32();if(children<0 || children>1024)throw new InvalidDataException();
                 for(int j=0;j<children;j++){
                     var path=Wire.Str(input,512);var pos=ReadPos(input);var size=ReadPos(input);
                     if(Mathf.Abs(size.x)>1000 || Mathf.Abs(size.y)>1000)return;
-                    piece.children[path]=new TransformPrototype(pos,Wire.Number(input,1000000),new Vector3(size.x,size.y,1));
+                    state.Children[path]=new TransformPrototype(pos,Wire.Number(input,1000000),new Vector3(size.x,size.y,1));
                 }
                 plan.pieces.Add(piece);
             }
@@ -226,7 +240,7 @@ public sealed partial class Link {
                 RegisterBuild(local,b);return null;
             }
         }
-        var states=b.pieces.Select(x=>new ObjectState(x.name,new TransformPrototype(x.pos,x.rotation,new Vector3(x.size.x,x.size.y,1)),x.children)).ToArray();
+        var states=b.pieces.Select(x=>x.state).ToArray();
         var roots=ConvertLayout(states,b);
         if(roots.Length!=states.Length)return "Игра не восстановила все детали";
         for(int i=0;i<roots.Length;i++){

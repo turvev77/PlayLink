@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.9")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -36,7 +36,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public long txBytes,rxBytes;public int drops,rtt,errors,previousErrors;
         public float loadFactor=1f; public float report,resume; public int packets,actions,sent,received; public float nextError;
         public PhysicalBehaviour usingBody;public float useUntil,nextClear;
-        public bool ready,edit=true,spawn=true,delete;
+        public bool ready,edit=true,spawn=true,delete=true;
         public Vector2 pointer,origin; public uint cursorSeq; public float blendTime;
         public Rigidbody2D held;public HingeJoint2D grip;public Rigidbody2D hand;public bool holdingAngle;public float turn,clockAt,nextGreeting;public int missingChecks,wireChecks;public float nextInventory;public HashSet<int> inventory;public readonly Dictionary<int,byte[]> sentWires=new Dictionary<int,byte[]>();
     }
@@ -112,12 +112,16 @@ public sealed partial class Link : BaseUnityPlugin {
         if(blocked && (!value || blocked!=Global.main)){blocked.RemoveUiBlocker();blocked=null;}
         if(value && !blocked && Global.main){blocked=Global.main;blocked.AddUiBlocker();}
     }
+    Peer NewPeer(ulong id,string name){
+        var p=new Peer{id=id,name=Wire.Clean(name,24),seen=Now,challenge=Token()};
+        if(host)RestoreRights(p);
+        return p;
+    }
     void Add(Friend f){
         if(peers.Count>=Capacity-1 || peers.Any(x=>x.id==f.Id.Value))return;
         scene=Global.main;
         if(!host){clearedFlight=0;skippedTicks=recoveredTicks=0;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;}
-        var p=new Peer{clear=!host || !discoverable,edit=!host || !discoverable,spawn=!host || !discoverable,id=f.Id,name=Wire.Clean(f.Name,24),seen=Now,challenge=Token()};
-        if(host)RestoreRights(p);
+        var p=NewPeer(f.Id.Value,f.Name);
         peers.Add(p);
         SteamNetworkingUtils.InitRelayNetworkAccess();
         Trace("start "+(host?"host":"guest")+" map="+Match+" relay="+SteamNetworkingUtils.Status);
@@ -324,7 +328,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.9 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}

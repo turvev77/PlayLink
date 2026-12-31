@@ -6,7 +6,7 @@ internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remo
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=35;
+    internal const byte Version=36;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}

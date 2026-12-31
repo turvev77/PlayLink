@@ -35,7 +35,7 @@ public sealed partial class Link {
                     var l=b.limb;var p=b.phys;var machine=b.machine;
                     int start=(int)ms.Position;
                     w.Write(item.id);w.Write((byte)i);Scale(w,item.root.transform);Scale(w,b.rb.transform);
-                    w.Write(Safe(b.rb.gravityScale,1000));Unit(w,p?p.BurnProgress:0);
+                    w.Write(Safe(b.rb.gravityScale,1000));Unit(w,p?p.BurnProgress:0);Unit(w,p?p.BurnIntensity:0);
                     w.Write(Safe(b.rb.mass,1000000));w.Write(Safe(b.rb.drag,1000000));w.Write(Safe(b.rb.angularDrag,1000000));
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
                     w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)|(b.rb.bodyType==RigidbodyType2D.Static && b.rb.GetComponent<FreezeBehaviour>()?64:0)));
@@ -112,7 +112,7 @@ public sealed partial class Link {
         uint seq=r.ReadUInt32();
         while(r.BaseStream.Position<r.BaseStream.Length){
             int id=r.ReadInt32(),i=r.ReadByte();var root=ReadPos(r);var scale=ReadPos(r);
-            float gravity=Wire.Number(r,1000),burn=r.ReadByte()/255f;
+            float gravity=Wire.Number(r,1000),burn=r.ReadByte()/255f,intensity=r.ReadByte()/255f;
             float mass=Wire.Number(r,1000000),dragValue=Wire.Number(r,1000000),angular=Wire.Number(r,1000000),wet=Wire.Number(r),buoy=Wire.Number(r);
             int attr=r.ReadByte();float mhp=Wire.Number(r,1000000);
             int flags=r.ReadByte();Item item;Part b=null;
@@ -120,7 +120,7 @@ public sealed partial class Link {
                 b=item.parts[i];b.detail=seq;Resize(item.root.transform,root);Resize(b.rb.transform,scale);
                 b.rb.gravityScale=gravity;
                 if(b.phys){
-                    b.phys.BurnProgress=burn;b.phys.Wetness=wet;b.phys.BuoyancyModifier=buoy;
+                    b.phys.BurnProgress=burn;b.phys.BurnIntensity=intensity;b.phys.Wetness=wet;b.phys.BuoyancyModifier=buoy;
                     b.phys.IsWeightless=(attr&1)!=0;b.phys.SimulateTemperature=(attr&2)!=0;
                     b.phys.ConductOverride=(attr&4)!=0;b.phys.Selectable=(attr&8)!=0;b.phys.AmbientTemperatureTransfer=(attr&32)!=0;
                 }

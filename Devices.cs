@@ -26,7 +26,7 @@ public sealed partial class Link {
         public MethodInfo refresh;
         public bool sent,pending;
         public int value,received;
-        public float progress;
+        public float progress,speed;
         static readonly FieldInfo elapsed=AccessTools.Field(typeof(ThrusterbedBehaviour),"time");
         static readonly MethodInfo flame=AccessTools.Method(typeof(ThrusterbedBehaviour),"UpdateParticleSystem");
         public float Progress(){return Mathf.Clamp01((float)elapsed.GetValue(target));}
@@ -147,13 +147,13 @@ public sealed partial class Link {
             if(!item.root)continue;
             for(int i=0;i<item.devices.Length;i++){
                 var d=item.devices[i];if(!d.target)continue;
-                int v=d.Read();
+                int v=d.Read();float speed=d.kind==4?Safe(((RotorBehaviour)d.target).Speed,10000):0;
                 if(target==null){
-                    if(d.sent && v==d.value)continue;
-                    d.sent=true;d.value=v;
+                    if(d.sent && v==d.value && speed==d.speed)continue;
+                    d.sent=true;d.speed=speed;d.value=v;
                 }
                 byte slot=(byte)i;
-                Action<BinaryWriter> write=w=>{w.Write(item.id);w.Write(slot);w.Write(d.kind);w.Write(v);};
+                Action<BinaryWriter> write=w=>{w.Write(item.id);w.Write(slot);w.Write(d.kind);w.Write(v);if(d.kind==4)w.Write(speed);};
                 if(target!=null)Send(target,Op.Device,write);else All(Op.Device,write);
             }
         }
@@ -164,7 +164,7 @@ public sealed partial class Link {
         var d=item.devices[i];if(d.kind!=r.ReadByte())return;
         int v=r.ReadInt32();if(d.kind>3 && (uint)v>1)return;
         // Unity Start can randomise a replica after its creation packet.
-        d.value=v;d.pending=true;d.received=Time.frameCount;
+        if(d.kind==4 && d.target)((RotorBehaviour)d.target).Speed=Wire.Number(r,10000);d.value=v;d.pending=true;d.received=Time.frameCount;
     }
 }
 }

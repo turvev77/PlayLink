@@ -14,6 +14,8 @@ public sealed partial class Link {
     float nextPreview;
     Clipboard offered;
     void PatchBuilding(){
+        hooks.Patch(AccessTools.Constructor(typeof(MonoBehaviourPrototype),new[]{typeof(MonoBehaviour)}),null,new HarmonyMethod(typeof(Link),"CaptureFire"));
+        hooks.Patch(AccessTools.Method(typeof(MonoBehaviourPrototype),"InjectIntoMonoBehaviour"),null,new HarmonyMethod(typeof(Link),"LoadedFire"));
         Patch(typeof(ObjectStateConverter),"Convert","ClipboardInput",new[]{typeof(IEnumerable<ObjectState>),typeof(Vector3),typeof(bool)});
         Patch(typeof(UndoControllerBehaviour),"Undo","UndoInput",Type.EmptyTypes);
         Patch(typeof(UndoControllerBehaviour),"RegisterAction","RecordAction",new[]{typeof(IUndoableAction)});

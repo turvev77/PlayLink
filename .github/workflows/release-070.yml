@@ -1,4 +1,4 @@
-name: Publish PlayLink 0.7.0
+name: Publish PPGO 0.7.0
 on:
   push:
     branches: [main]
@@ -8,33 +8,25 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Verify tested package and publish release
+      - name: Verify and publish PPGO
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          archive=PlayLink-0.7-PPG-1.28.81.zip
-          gh api "repos/$GH_REPO/git/blobs/cfd82f5a50f35d08deaf31e336b2f220b692d5ce" --jq .content | base64 --decode > "$archive"
-          echo "027a80ac229f33ad6cc943bfe0f39e34a359cd409f923f0fbad654b42e657d85  $archive" | sha256sum -c -
-          unzip -p "$archive" 'PlayLink/PlayLink.dll' > PlayLink.dll
-          gh release download v0.6.0 -p 'PlayLink-Online.exe' -p 'PlayLink-Installer-source.zip'
-          echo '4c1b27e4c31fb80840221f7878f90dca0fc0c4a6e98d96d0fbf5c4d8e3b8a69b  PlayLink.dll' | sha256sum -c -
-          echo '1ae86cff2d1312219cc1ccc7fa9fae804a2d3ece8bd254355c991491ff27eab3  PlayLink-Installer-source.zip' | sha256sum -c -
-          echo '799ebe686d0811e56e065162f0b10feea48b62ba6196b1508af2b262de1c814c  PlayLink-Online.exe' | sha256sum -c -
-          cat > notes.md <<'END'
-          [Обновить PlayLink для Windows x64](https://github.com/turvev77/PlayLink/releases/latest/download/PlayLink-Online.exe)
-
-          Закройте игру и обновите мод у всех игроков. Протокол 7 несовместим с 0.6.
-
-          - Исправлена проверка версии комнаты Steam.
-          - Добавлена поддержка старых деталей в сохранениях и защита от повторной отправки построек.
-          - Снижено число пакетов анимаций, характеристик и ран. Добавлен повторный запрос мира при устойчивом расхождении количества объектов и проводов.
-          - В F8 видны разрешения гостя. Изменения прав немедленно применяются к захвату и удалению.
-
-          Пройдены 42 проверки протокола и локальный тест на 673 детали. Игра через интернет на двух ПК отдельно не проверялась.
-          END
-          gh release create v0.7.0 --target "$GITHUB_SHA" --latest --title 'PlayLink 0.7.0 Alpha · People Playground 1.28.81' --notes-file notes.md "$archive" PlayLink.dll PlayLink-Online.exe PlayLink-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/ebc3b06da7637a07d181c20ef9f4e7719f74fc41" --jq .content | base64 --decode > PPGO-0.7.0-PPG-1.28.81.zip
+          gh api "repos/$GH_REPO/git/blobs/630f6023e404152d560887d619f2f068fbeba7e6" --jq .content | base64 --decode > PPGO-Installer-source.zip
+          gh api "repos/$GH_REPO/git/blobs/a6c43736e38067feccab6cd71ab5718fb5809604" --jq .content | base64 --decode > setup.zip
+          unzip -p PPGO-0.7.0-PPG-1.28.81.zip PPGO/PPGO.dll > PPGO.dll
+          unzip -p setup.zip PPGO-Online.exe > PPGO-Online.exe
+          echo '0a666451f3f8eb156abf23a7e792da5c4dc3b7c138d806ed61bba923dac61e04  PPGO-0.7.0-PPG-1.28.81.zip' | sha256sum -c -
+          echo 'dadd2e7daa9b8d8f0410ec2b31ead26c0cf3b9dc10c1d9c9a5b2b196f47b15be  PPGO-Installer-source.zip' | sha256sum -c -
+          echo '6451660e9b53854ac1bb5b0c2e1af6b7746da6dd1cf77116965dec730fe4f035  PPGO-Online.exe' | sha256sum -c -
+          echo '797603e1d4d57f14a085a13223a85b32d46ce51493b0e24db49b354d2c134ef8  PPGO.dll' | sha256sum -c -
+          echo '223c97ada3d7a496d5b2458d5dfa736ae4431eb7faa23e6c791b85ee96fad699  setup.zip' | sha256sum -c -
+          unzip -p PPGO-0.7.0-PPG-1.28.81.zip PPGO/CHANGELOG.md | awk '/^## PPGO 0.7.0 Alpha/{take=1; next} /^## /{take=0} take' > notes.md
+          echo "[PPGO для Windows x64](https://github.com/$GH_REPO/releases/latest/download/PPGO-Online.exe)" >> notes.md
+          gh release create v0.7.0-alpha --target "$GITHUB_SHA" --latest --title 'PPGO 0.7.0 Alpha · People Playground 1.28.81' --notes-file notes.md PPGO-0.7.0-PPG-1.28.81.zip PPGO-Installer-source.zip PPGO-Online.exe PPGO.dll
