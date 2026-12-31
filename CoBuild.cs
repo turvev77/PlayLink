@@ -154,7 +154,7 @@ public sealed partial class Link {
             var states=ObjectStateConverter.Convert(ids.Select(id=>world[id].root).ToArray(),center);
             if(states.Length!=ids.Length)return;
             offered=new Clipboard(states,ContraptionOutlineSerialiser.GenerateOutline(pieces,center));
-            Log("Получена постройка · Esc → multiplayer → copy shared build");
+            Log("Получена постройка · Esc → multiplayer → saves → copy shared build");
             if(host)foreach(var other in peers)if(other!=p && other.ready)SendSelection(other,ids);
         }catch(Exception e){Logger.LogWarning(e.Message);}
     }

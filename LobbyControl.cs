@@ -135,7 +135,7 @@ public sealed partial class Link {
         p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
         drag=usingKey=false;turnInput=0;
-        p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
+        p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
         incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();following=null;
     }
 }

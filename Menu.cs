@@ -126,6 +126,8 @@ public sealed partial class Link {
             Choice("public games",Browse);
             Choice("join game",()=>Go(1));BackRow();return;
         }
+        if(tab==9){SavePage();return;}
+        if(tab==10){ChooseRecipient();return;}
         if(tab==7){ViewMenu();return;}
         if(tab==8 && viewPlayer!=null){CameraPage();return;}
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
@@ -149,7 +151,7 @@ public sealed partial class Link {
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
         Choice("cursor and camera",()=>Go(7));
-        Choice("share selection",ShareSelection);if(offered!=null)Choice("copy shared build",AcceptSelection);
+        Choice(inbox==null?"saves":"saves · 1",()=>Go(9));
         Choice("diagnostics",Diagnostics);
         Choice(host?"close game room":"disconnect",()=>{Stop();CloseNetwork();});
         BackRow();
