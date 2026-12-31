@@ -74,7 +74,7 @@ public sealed partial class Link {
             lobby.Owner=target;poll=0;
         }else{
             long nonce=r.ReadInt64();uint objects=r.ReadUInt32(),wires=r.ReadUInt32();
-            bool canTake=completeScene && p.snapshot==null && !p.spectating && p.upload==null && incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
+            bool canTake=completeScene && !p.needsSnapshot && p.snapshot==null && !p.spectating && p.upload==null && incoming==null && !pendingMap && loading==null && objects==Wire.IdSummary(world.Keys) && wires==Wire.IdSummary(LiveWires());
             Send(p,Op.Handoff,w=>{w.Write(nonce);w.Write(canTake);});
         }
     }
@@ -139,7 +139,7 @@ public sealed partial class Link {
         p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
         drag=usingKey=false;turnInput=0;
-        p.snapshot=null;p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
+        EndSnapshot(p,false);p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;
         incoming=null;pendingFrames.Clear();repair.Clear();sketches.Clear();otherPlayers.Clear();following=null;
     }
 }

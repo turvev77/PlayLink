@@ -116,7 +116,7 @@ public sealed partial class Link {
     }
     void ApplyClear(Peer peer,uint revision,uint boundary,int flight){
         clearedFlight=flight;
-        peer.snapshot=null;peer.loadingUntil=0;peer.sceneRevision=revision;
+        EndSnapshot(peer,false);peer.sceneRevision=revision;
         var button=Resources.FindObjectsOfTypeAll<ClearButtonBehaviour>().FirstOrDefault(x=>x && x.gameObject.scene==scene.gameObject.scene);
         ClearSpawned();lastApplied=boundary;
         if(button)scene.ClearMap(button.ToRemove,false);

@@ -38,15 +38,16 @@ public sealed partial class Link {
         if(size<7 || size>SnapshotLimit || start<0 || start>=size || start%BlockSize!=0)return;
         int n=Math.Min(BlockSize,size-start);
         if(r.BaseStream.Length-r.BaseStream.Position!=n)return;
-        if(start==0){
-            if(token<=p.snapshotToken)return;
+        if(token>p.snapshotToken){
             p.snapshotToken=token;p.snapshot=new byte[size];p.progress=0;
+            p.blocks=new bool[(size+BlockSize-1)/BlockSize];
         }
-        if(p.snapshot==null || token!=p.snapshotToken || size!=p.snapshot.Length || start!=p.progress)return;
+        int index=start/BlockSize;
+        if(p.snapshot==null || token!=p.snapshotToken || size!=p.snapshot.Length || p.blocks[index])return;
         if(r.Read(p.snapshot,start,n)!=n)return;
-        p.progress+=n;p.loadingUntil=Now+15;
+        p.blocks[index]=true;p.progress+=n;p.loadingUntil=Now+15;
         if(p.progress!=size)return;
-        var data=p.snapshot;p.snapshot=null;
+        var data=p.snapshot;EndSnapshot(p,true);
         using(var reader=new BinaryReader(new MemoryStream(data))){
             var stream=reader.BaseStream;
             // Validate the entire record envelope before replacing the live world.
@@ -64,13 +65,21 @@ public sealed partial class Link {
                 using(var part=new BinaryReader(new MemoryStream(reader.ReadBytes(length))))Replica(op,part);
             }
         }
-        p.loadingUntil=0;completeScene=true;
+        p.needsSnapshot=false;completeScene=true;
         if(room.HasValue)room.Value.SetMemberData("ppgo-ready","1");
     }
+    static void EndSnapshot(Peer p,bool retry){
+        p.snapshot=null;p.blocks=null;p.progress=0;p.loadingUntil=0;p.needsSnapshot=retry;
+    }
     void RequestSnapshot(Peer p){
-        if(p.snapshot!=null && Now>=p.loadingUntil){
-            p.snapshot=null;p.loadingUntil=0;p.nextSync=Now+4;Send(p,Op.Sync);
+        if(!p.ready)return;
+        if(p.snapshot!=null){
+            if(Now<p.loadingUntil)return;
+            EndSnapshot(p,true);
         }
+        // Keep retrying even if the host was busy and object IDs still match.
+        if(!p.needsSnapshot || Now<p.nextSync)return;
+        p.nextSync=Now+4;Send(p,Op.Sync);
     }
 }
 }

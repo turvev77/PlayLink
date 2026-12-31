@@ -8,10 +8,10 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.3")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.6.4")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
-        public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public int progress;
+        public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
         public Parcel outgoing,partialSave;public float nextParcel,receiptUntil,nextReceipt;
         public long waitingToken,returnKey;public Peer returnPeer;
         public byte tint;public float zoom,pinDue;
@@ -320,7 +320,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.3 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.6.4 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -391,7 +391,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Offer(p,Wire.Str(r,128));return;
         }
         if(!host && !pendingMap && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
-            p.snapshotToken=0;p.snapshot=null;p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
+            p.snapshotToken=0;EndSnapshot(p,false);p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
         if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;
@@ -411,19 +411,19 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Heart:
                 p.loadingUntil=0;
                 if(!host && r.BaseStream.Position<r.BaseStream.Length){
-                    if(p.snapshot!=null || !completeScene){p.snapshot=null;if(Now>=p.nextSync){p.nextSync=Now+4;Send(p,Op.Sync);}return;}
                     int objects=r.ReadInt32(),wireCount=r.ReadInt32();
                     uint summary=r.ReadUInt32(),objectSummary=r.ReadUInt32(),revision=r.ReadUInt32();
                     if(revision!=p.sceneRevision){
                         if(!Wire.Newer(p.sceneRevision,revision))return;
                         ApplyClear(p,revision,r.ReadUInt32(),r.ReadInt32());
                         Trace("missed clear; requesting snapshot");
-                        Send(p,Op.Sync);return;
+                        EndSnapshot(p,true);RequestSnapshot(p);return;
                     }
+                    if(p.snapshot!=null || !completeScene || p.needsSnapshot){EndSnapshot(p,true);RequestSnapshot(p);return;}
                     // A host heartbeat follows the reliable end marker, never the middle of a paste.
                     if(incoming!=null){
-                        incoming=null;p.missingChecks=0;p.nextSync=Now+5;
-                        Trace("incomplete paste; requesting snapshot");Send(p,Op.Sync);return;
+                        incoming=null;p.missingChecks=0;
+                        Trace("incomplete paste; requesting snapshot");EndSnapshot(p,true);p.nextSync=Now;RequestSnapshot(p);return;
                     }
                     CheckObjects(p,objects,objectSummary,wireCount,summary);
                 }
