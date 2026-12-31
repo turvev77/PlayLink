@@ -330,10 +330,7 @@ public sealed partial class Link {
             if(!status)continue;
             b.receivedStatus=true;b.networkTemp=temp;b.networkCharge=charge;b.networkFire=fire;
             if(b.limb)b.limb.Health=hp;
-            if(b.phys){
-                b.phys.Temperature=temp;b.phys.Charge=charge;
-                if(fire!=b.phys.OnFire){if(fire)b.phys.Ignite(false);else b.phys.Extinguish();}
-            }
+            RestoreEnergy(b);
         }
     }
     void LateUpdate(){
@@ -343,12 +340,7 @@ public sealed partial class Link {
         if(Guest){
             float time=Now;
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0){
-                if(b.phys && b.receivedStatus){
-                    b.phys.Temperature=b.networkTemp;b.phys.Charge=b.networkCharge;
-                    if(b.networkFire!=b.phys.OnFire && time-b.received<.3f){
-                        if(b.networkFire)b.phys.Ignite(false);else b.phys.Extinguish();
-                    }
-                }
+                RestoreEnergy(b);
                 Predict(b,time);
             }
             RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();

@@ -37,7 +37,13 @@ public sealed partial class Link {
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
                     w.Write((byte)((p&&p.IsWeightless?1:0)|(p&&p.SimulateTemperature?2:0)|(p&&p.ConductOverride?4:0)|(p&&p.Selectable?8:0)|(b.destruct&&b.destruct.Indestructible?16:0)|(p&&p.AmbientTemperatureTransfer?32:0)));
                     w.Write(Safe(machine?machine.Health:0,1000000));
-                    w.Write((byte)((machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:b.rb.bodyType==RigidbodyType2D.Kinematic?16:0)|(b.tank?32:0)|(b.joints.Length>0?64:0)));
+                    var map=p?p.LocalFirePropagationMap:null;
+                    int points=map && map.Points!=null && map.Points.Length<=255?map.Points.Length:0;
+                    w.Write((byte)((points>0?128:0)|(machine && machine.Destroyed?1:0)|(b.destruct && b.destruct.broken?2:0)|(l?4:0)|(b.rb.bodyType==RigidbodyType2D.Static?8:b.rb.bodyType==RigidbodyType2D.Kinematic?16:0)|(b.tank?32:0)|(b.joints.Length>0?64:0)));
+                    if(points>0){
+                        w.Write((byte)points);
+                        for(int k=0;k<points;k++)Unit(w,map.Points[k].FireIntensity);
+                    }
                     if(b.tank)WriteMix(w,b.tank);
                     if(b.joints.Length>0){w.Write((byte)b.joints.Length);w.Write(Connected(b));}
                     if(l){

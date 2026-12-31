@@ -4,6 +4,24 @@ using System.Linq;
 using UnityEngine;
 namespace PPGO {
 public sealed partial class Link {
+    static readonly Action<PhysicalBehaviour,bool> SetBurning=(Action<PhysicalBehaviour,bool>)
+        Delegate.CreateDelegate(typeof(Action<PhysicalBehaviour,bool>),HarmonyLib.AccessTools.PropertySetter(typeof(PhysicalBehaviour),"OnFire"));
+    static void RestoreEnergy(Part b){
+        var phys=b.phys;
+        if(!phys || !b.receivedStatus)return;
+        // Ignite rolls flammability and ignites all local points. Extinguish clamps temperature.
+        if(phys.OnFire!=b.networkFire)SetBurning(phys,b.networkFire);
+        phys.Temperature=b.networkTemp;phys.Charge=b.networkCharge;
+    }
+    static void ReadHeatMap(BinaryReader r,Part b){
+        int n=r.ReadByte();
+        var map=b!=null && b.phys?b.phys.LocalFirePropagationMap:null;
+        bool apply=map && map.Points!=null && map.Points.Length==n;
+        for(int i=0;i<n;i++){
+            float intensity=r.ReadByte()/255f;
+            if(apply)map.Points[i].FireIntensity=intensity;
+        }
+    }
     static void CachePhysics(Part b){
         b.tank=b.rb.GetComponent<BloodContainer>();
         if(b.tank is CirculationBehaviour)b.tank=null;
@@ -15,6 +33,7 @@ public sealed partial class Link {
         return mask;
     }
     void ReadPhysics(BinaryReader r,Part b,int flags){
+        if((flags&128)!=0)ReadHeatMap(r,b);
         if((flags&32)!=0)ReadMix(r,b==null?null:b.tank);
         if((flags&64)!=0){
             int n=r.ReadByte();uint bits=r.ReadUInt32();

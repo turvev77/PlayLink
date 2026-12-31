@@ -92,12 +92,15 @@ public sealed partial class Link {
         foreach(var item in world.Values){
             serial=Math.Max(serial,item.id);
             if(!item.root)continue;
+            foreach(var d in item.devices)if(d.pending)d.Apply();
+            DetachDevices(item);BindDevices(item);
             if(item.asset.Length>0 && item.asset[0]!='@' && !CatalogBehaviour.SpawnedGameObjects.Contains(item.root))
                 CatalogBehaviour.SpawnedGameObjects.Add(item.root);
             foreach(var b in item.parts)if(b.rb){
                 if(b.stamp!=0){b.rb.position=b.pos;b.rb.rotation=b.angle;}
+                RestoreEnergy(b);
                 b.rb.bodyType=b.originalType;
-                if(b.originalType==RigidbodyType2D.Dynamic && Now-b.received<.3f){
+                if(b.originalType==RigidbodyType2D.Dynamic && b.stamp!=0){
                     b.rb.velocity=b.lastVelocity;b.rb.angularVelocity=b.lastSpin;
                 }
                 b.resend=b.detailDue=b.woundDue=0;b.lastDetails=null;
@@ -124,7 +127,11 @@ public sealed partial class Link {
                 completeScene=true;lobby.SetMemberData("ppgo-ready","1");SteamFriends.SetRichPresence("connect","");
                 foreach(var item in world.Values){
                     if(item.root)CatalogBehaviour.SpawnedGameObjects.Remove(item.root);
-                    foreach(var b in item.parts)if(b.rb)b.rb.bodyType=RigidbodyType2D.Kinematic;
+                    foreach(var b in item.parts)if(b.rb){
+                        b.originalType=b.rb.bodyType;b.pos=b.rb.position;b.angle=b.rb.rotation;
+                        b.lastVelocity=b.rb.velocity;b.lastSpin=b.rb.angularVelocity;
+                        b.receivedStatus=false;b.stamp=0;b.rb.bodyType=RigidbodyType2D.Kinematic;
+                    }
                 }
             }
             DropChannels();host=false;Add(owner);Log("Подключение к новому хосту");

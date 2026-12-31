@@ -36,10 +36,18 @@ public sealed partial class Link {
         EffectHook(typeof(MachineGunBehaviour),"Shoot","MachineFlash");
         EffectHook(typeof(ExcaliburBehaviour),"Use","SwordStart",typeof(ActivationPropagation));
         EffectHook(typeof(ObjectPoolBehaviour),"Return","BeforeReturn",typeof(GameObject));
+        EffectHook(typeof(DestroyableBehaviour),"Break","HostBreak",typeof(Vector2));
         foreach(var type in new[]{typeof(DestroyableBehaviour),typeof(VaseBehaviour)}){
             var method=AccessTools.DeclaredMethod(type,"OnDebrisCreated");
             if(method!=null)hooks.Patch(method,null,new HarmonyMethod(typeof(Link),"DebrisCreated"));
         }
+    }
+    // The host transmits both the removal and its tracked debris. Local heat and
+    // impact checks must not spawn an independent second set on the replica.
+    static bool HostBreak(DestroyableBehaviour __instance){
+        if(!self || !self.Guest || !__instance)return true;
+        var body=__instance.GetComponentInParent<Rigidbody2D>();
+        return !body || !self.addresses.ContainsKey(body);
     }
     static void MachineFlash(MachineGunBehaviour __instance){
         if(!self || !self.host || !__instance || !__instance.enabled)return;
