@@ -117,7 +117,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
+        if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -158,6 +158,7 @@ public sealed partial class Link {
             Choice("join game",()=>Go(1));
             Choice("public games",Browse);BackRow();return;
         }
+        if(host && (tab==11 || tab==12)){MapPage();return;}
         if(tab==9){SavePage();return;}
         if(tab==10){ChooseRecipient();return;}
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}

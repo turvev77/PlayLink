@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.2")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.3")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -69,6 +69,7 @@ public sealed partial class Link : BaseUnityPlugin {
             PatchVanilla();PatchEffects();PatchDevices();PatchEvents();
             hooks.Patch(AccessTools.Method(typeof(CirculationBehaviour),"Start"),null,new HarmonyMethod(typeof(Link),"CirculationStarted"));
             Patch(typeof(PhysicalBehaviour),"OnCollisionEnter2D","Contact",new[]{typeof(Collision2D)});
+            Patch(typeof(WeatherLightningBehaviour),"Update","LocalOnly",Type.EmptyTypes);
             PatchBuilding();PatchChatKeys();
 
             hooks.Patch(AccessTools.Method(typeof(MapLoaderBehaviour),"InstantiateMap"),null,new HarmonyMethod(typeof(Link),"BuiltMap"));
@@ -150,6 +151,7 @@ public sealed partial class Link : BaseUnityPlugin {
         status=reason; Log(reason);
     }
     void Stop(){
+        pendingMap=null;loading=null;mapChoice=null;
         if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
         LeaveRoom();ClearWorld();host=false;scene=null;Block(false);
@@ -265,7 +267,7 @@ public sealed partial class Link : BaseUnityPlugin {
             RoomUpdate();
             if(!Active)return;
             if(Guest && pendingMap && loading==null){peers[0].seen=Now;return;}
-            if(Guest && loading!=null){FinishMap();return;}
+            if(loading!=null){FinishMap();return;}
             if(!Global.main || scene!=Global.main || !MapLoaderBehaviour.CurrentMap || !SteamClient.IsValid){
                 Stop();status="Карта или Steam недоступны";return;
             }
@@ -332,7 +334,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.2 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.3 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -457,6 +459,8 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.View:if(host)ReadView(p,r);return;
             case Op.Feedback:if(!host){status=Wire.Clean(Wire.Str(r,150),150);Trace(status);Log(status);}return;
             case Op.Pointers:if(!host)ReceivePointers(r);return;
+            case Op.Lightning:if(!host)Flash(r);return;
+            case Op.Travel:if(!host){var dest=FindMap(Wire.Str(r,64));if(!dest)Remove(p,"Карта хоста недоступна на этом ПК");else if(dest!=LoadedMap)JoinMap(dest);}return;
             case Op.Pin:return;
             case Op.Cameras:return;
             case Op.Cursor:

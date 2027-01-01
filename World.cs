@@ -350,7 +350,7 @@ public sealed partial class Link {
         }
     }
     void LateUpdate(){
-        FinishChatFrame();
+        FinishChatFrame();WeatherTick();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             UpdateConnected();float time=playback.Advance(Now);

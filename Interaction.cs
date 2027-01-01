@@ -64,31 +64,21 @@ public sealed partial class Link {
         if(p.ready && p.edit && !self.open)self.Send(p,Op.Clock,w=>w.Write(slow));
         return false;
     }
-    float lastAmbient,localAmbient;
+    float lastAmbient;
     MapConfig adjustedMap;
-    void RestoreAmbient(){
-        var map=adjustedMap;adjustedMap=null;
-        if(!map || map!=MapConfig.Instance || map.Settings==null)return;
-        map.Settings.Ambient_temperature=localAmbient;
-        map.ApplySettings(map.Settings);
-    }
     void SendClockIfChanged(){
+        if(MapConfig.Instance && MapConfig.Instance.Settings!=null && Different(lastWeather,MapConfig.Instance.Settings)){BroadcastClock();return;}
         if(clockNext<=Now || lastPause!=scene.Paused || lastSlow!=scene.SlowMotion || lastAmbient!=PhysicalBehaviour.AmbientTemperature)BroadcastClock();
     }
     void BroadcastClock(){
         lastPause=scene.Paused;lastSlow=scene.SlowMotion;clockNext=Now+1;
         lastAmbient=PhysicalBehaviour.AmbientTemperature;
-        All(Op.Time,w=>{w.Write(lastPause);w.Write(lastSlow);w.Write(Safe(lastAmbient,1000000));});
+        SendWeather();
     }
     void ReadClock(BinaryReader r){
         bool pause=r.ReadBoolean(),slow=r.ReadBoolean();
         float temperature=Wire.Number(r,1000000);
-        var map=MapConfig.Instance;
-        if(map && map.Settings!=null && (map.Settings.Ambient_temperature!=temperature || PhysicalBehaviour.AmbientTemperature!=temperature)){
-            if(adjustedMap!=map){adjustedMap=map;localAmbient=map.Settings.Ambient_temperature;}
-            map.Settings.Ambient_temperature=temperature;
-            map.ApplySettings(map.Settings);
-        }
+        ReadWeather(r,temperature);
         applyingClock=true;
         try{
             if(scene.Paused!=pause)scene.TogglePaused();

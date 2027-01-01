@@ -41,8 +41,8 @@ public static partial class Package {
                 response.Close();
                 // Only accept the exact tested DLL if GitHub limits the metadata request.
                 // A different latest build fails verification instead of downgrading the client.
-                info=new Info{tag_name="v0.7.2",assets=new[]{new Asset{
-                    name="PPGO.dll",size=297472,digest="sha256:1119b7e4a4fa7973fb1b64f917931c4333bb5d33c981ea23cb8bec7a9bc805c0",
+                info=new Info{tag_name="v0.7.3",assets=new[]{new Asset{
+                    name="PPGO.dll",size=303616,digest="sha256:1bb6c561afe6b0ea2244b03b2a8d8ff8eb4faeeb73d6df7ddb2159763ab86a1f",
                     browser_download_url="https://github.com/turvev77/PlayLink/releases/latest/download/PPGO.dll"
                 }}};
             }
@@ -53,13 +53,13 @@ public static partial class Package {
                 info.assets.Any(x=>x.browser_download_url!=null && x.browser_download_url.Contains("/latest/download/"));
             byte[] bytes;
             if(pinned){
-                var archive=Fetch("https://raw.githubusercontent.com/turvev77/PlayLink/main/dist/PPGO-0.7.2-PPG-1.28.81.zip",8388608);
-                Require(Hash(new MemoryStream(archive))=="239A9BF4F704DFF6F2049B0CEAC9403645D98FC4742649A4C2494E154305A707","Контрольная сумма архива не совпадает.");
+                var archive=Fetch("https://raw.githubusercontent.com/turvev77/PlayLink/main/dist/PPGO-0.7.3-PPG-1.28.81.zip",8388608);
+                Require(Hash(new MemoryStream(archive))=="28784381CD5CC328517197DC58A63C36B1C114DFE245793BAD963676A5946FF0","Контрольная сумма архива не совпадает.");
                 using(var bundle=new ZipArchive(new MemoryStream(archive),ZipArchiveMode.Read))
                 using(var input=bundle.GetEntry("PPGO/PPGO.dll").Open())
                 using(var copy=new MemoryStream()){input.CopyTo(copy);bytes=copy.ToArray();}
-                Require(Hash(new MemoryStream(bytes))=="1119B7E4A4FA7973FB1B64F917931C4333BB5D33C981EA23CB8BEC7A9BC805C0","Контрольная сумма PPGO.dll не совпадает.");
-                Release="v0.7.2";
+                Require(Hash(new MemoryStream(bytes))=="1BB6C561AFE6B0EA2244B03B2A8D8FF8EB4FAEEB73D6DF7DDB2159763AB86A1F","Контрольная сумма PPGO.dll не совпадает.");
+                Release="v0.7.3";
             }else{
             Require(!info.draft && !info.prerelease && info.assets!=null,"Нет опубликованного релиза.");
             Asset a=info.assets.SingleOrDefault(x=>x.name=="PPGO.dll");

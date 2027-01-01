@@ -47,7 +47,7 @@ public sealed partial class Link {
                         w.Write((byte)points);
                         for(int k=0;k<points;k++)Unit(w,map.Points[k].FireIntensity);
                     }
-                    if(b.tank)WriteMix(w,b.tank);
+                    if(b.tank){w.Write(Safe(b.tank.MeasuredPressure,1e6f));WriteMix(w,b.tank);}
                     if(b.joints.Length>0){w.Write((byte)b.joints.Length);w.Write(Connected(b));}
                     if(l){
                         var skin=l.SkinMaterialHandler;var blood=l.CirculationBehaviour;var person=l.Person;

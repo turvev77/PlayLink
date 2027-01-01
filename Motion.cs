@@ -34,7 +34,11 @@ public sealed partial class Link {
     }
     void ReadPhysics(BinaryReader r,Part b,int flags){
         if((flags&128)!=0)ReadHeatMap(r,b);
-        if((flags&32)!=0)ReadMix(r,b==null?null:b.tank);
+        if((flags&32)!=0){
+            float pressure=Wire.Number(r,1e6f);
+            ReadMix(r,b==null?null:b.tank);
+            if(b!=null && b.tank)b.tank.MeasuredPressure=pressure;
+        }
         if((flags&64)!=0){
             int n=r.ReadByte();uint bits=r.ReadUInt32();
             if(b!=null && b.joints.Length==n)for(int i=0;i<n;i++){

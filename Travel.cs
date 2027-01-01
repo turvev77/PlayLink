@@ -38,7 +38,7 @@ public sealed partial class Link {
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.7.2 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.7.3 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
@@ -52,6 +52,22 @@ public sealed partial class Link {
             status="На карте есть объекты. При переходе они исчезнут.";
         }else Travel();
     }
+    Map mapChoice;
+    int mapPage;
+    void MapPage(){
+        if(tab==12 && mapChoice){
+            Choice("unsaved changes will be lost",null);
+            Choice("load "+mapChoice.name,()=>{pendingMap=mapChoice;CloseNetwork();Travel();});
+            BackRow();return;
+        }
+        var maps=MapRegistry.GetAllMaps().Where(x=>x && x!=LoadedMap && !string.IsNullOrEmpty(x.UniqueIdentity) && (x.Prefab || x.InstantiateOverride!=null)).OrderBy(x=>x.name).ToArray();
+        foreach(var m in maps.Skip(mapPage*5).Take(5)){
+            var pick=m;Choice(Wire.Clean(m.name,32),()=>{mapChoice=pick;Go(12);});
+        }
+        if(mapPage>0)Choice("previous",()=>{mapPage--;BuildPage();});
+        if(maps.Length>5*(mapPage+1))Choice("next",()=>{mapPage++;BuildPage();});
+        BackRow();
+    }
     void Travel(){
         CloseChat();
         status="Загрузка карты "+pendingMap.name;
@@ -62,15 +78,27 @@ public sealed partial class Link {
             if(room.HasValue)room.Value.SetMemberData("ppgo-ready","0");
             ClearWorld();RestoreAmbient();
         }
+        if(host){
+            foreach(var p in peers){Release(p);p.build=null;p.usingBody=null;p.backlog.Clear();}
+            ClearWorld();privateScene.Clear();
+            if(room.HasValue){room.Value.SetData("map",MapKey(pendingMap));room.Value.SetData("title",Wire.Clean(pendingMap.name,48));}
+            All(Op.Travel,w=>w.Write(MapKey(pendingMap)));
+            foreach(var p in peers){ResetTransport(p);p.nextGreeting=0;p.retries=0;p.loadingUntil=Now+120;}
+        }
+        bolt=null;boltVisible=false;searchBolt=0;water=null;lastWeather=null;
         MapLoaderBehaviour.CurrentMap=pendingMap;
         loading=SceneManager.LoadSceneAsync("Main",LoadSceneMode.Single);
     }
     void FinishMap(){
-        if(Now-started>110){Remove(peers[0],"Карта загружалась слишком долго");return;}
+        if(Now-started>110){Stop();status="Карта загружалась слишком долго";return;}
         if(!loading.isDone || !Global.main || Global.main==scene || !CatalogBehaviour.Main)return;
-        if(!MapReady(pendingMap)){Remove(peers[0],"Не удалось открыть карту хоста");return;}
+        if(!MapReady(pendingMap)){if(Now-started<105)return;Stop();status="Не удалось открыть карту";return;}
         scene=Global.main;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;
         loading=null;pendingMap=null;
+        if(host){
+            foreach(var guest in peers){guest.seen=Now;guest.nextHello=0;guest.loadingUntil=Now+120;}
+            clockNext=scanAt=0;status="Карта загружена";return;
+        }
         var p=peers[0];p.seen=Now;p.nextHello=0;p.challenge=Token();
         status="Карта загружена. Синхронизация…";Trace("loaded "+Match);
     }
