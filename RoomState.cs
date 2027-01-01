@@ -57,7 +57,7 @@ public sealed partial class Link {
     }
     bool AwaitCleanScene(Map target){
         if(!target || !CatalogBehaviour.SpawnedGameObjects.Any(x=>x && !tracked.Contains(x)))return false;
-        pendingMap=target;status="На карте есть объекты. При переходе они исчезнут.";
+        pendingMap=target;status="Changing maps will remove the current objects.";
         return true;
     }
 }

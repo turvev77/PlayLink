@@ -55,10 +55,11 @@ public sealed partial class Link {
     void Handoff(Peer p,BinaryReader r){
         if(host){
             if(!room.HasValue || p.handoff<=Now)return;
-            if(!ConfirmTransfer(p,r)){Log("Дождитесь синхронизации и повторите");return;}
+            if(!ConfirmTransfer(p,r)){Log("Wait for sync and try again");return;}
             var lobby=room.Value;
             var target=lobby.Members.FirstOrDefault(x=>x.Id.Value==p.id);
             if(target.Id.Value!=p.id)return;
+            if(!lobby.SetData("next-owner",p.id.ToString()))return;
             lobby.Owner=target;poll=0;
         }else{
             long nonce=r.ReadInt64();uint objects=r.ReadUInt32(),wires=r.ReadUInt32();
@@ -102,6 +103,10 @@ public sealed partial class Link {
     void ChangeOwner(Lobby lobby){
         var owner=lobby.Owner;
         if(owner.Id.Value==0 || !scene || loading!=null || startingScene)return;
+        if(Guest && peers[0].id!=owner.Id.Value &&
+            lobby.GetData("owner")!=owner.Id.Value.ToString() && lobby.GetData("next-owner")!=owner.Id.Value.ToString()){
+            Stop();CloseNetwork();return;
+        }
         if(owner.Id.Value==SteamClient.SteamId.Value){
             if(host)return;
             if(Guest && lobby.GetData("locked")=="1" && roomKey==null){Stop();return;}
@@ -113,9 +118,9 @@ public sealed partial class Link {
             }
             LoadBans(lobby.GetData("blocked"));PromoteReplica();
             clockNext=0;lastWeather=null;PublishRoster();
-            lobby.SetData("owner",SteamClient.SteamId.Value.ToString());
+            lobby.SetData("owner",SteamClient.SteamId.Value.ToString());lobby.SetData("next-owner","0");
             SteamFriends.SetRichPresence("connect","+connect_lobby "+lobby.Id.Value);
-            Log("Теперь вы хост");Trace("promoted objects="+world.Count);
+            Log("You are now the host");Trace("promoted objects="+world.Count);
         }else if(host || (Guest && peers[0].id!=owner.Id.Value)){
             if(host){
                 completeScene=true;lobby.SetMemberData("ppgo-ready","1");SteamFriends.SetRichPresence("connect","");
@@ -128,13 +133,13 @@ public sealed partial class Link {
                     }
                 }
             }
-            DropChannels();host=false;Add(owner);Log("Подключение к новому хосту");
+            DropChannels();host=false;Add(owner);Log("Connecting to new host");
         }
     }
     bool RetryPeer(Peer p){
         if(!room.HasValue || host || (!p.ready && p.retries==0) || p.retries>=4 || room.Value.Owner.Id.Value!=p.id)return false;
         ResetTransport(p);p.nextHello=Now+Mathf.Min(5f,.5f*(1<<p.retries));SteamPipe.Close(p.id);
-        Log("Восстановление соединения…");return true;
+        Log("Reconnecting…");return true;
     }
     void ResetTransport(Peer p){
         p.nonce=0;p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;

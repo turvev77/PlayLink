@@ -25,7 +25,7 @@ public sealed partial class Link {
     void Moderate(Peer p,bool ban){
         if(!host || !peers.Contains(p))return;
         if(ban){
-            if(excluded.Count>=64){Log("Список блокировок заполнен");return;}
+            if(excluded.Count>=64){Log("Ban list full");return;}
             excluded.Add(p.id);
             if(room.HasValue)room.Value.SetData("blocked",string.Join(",",excluded.Select(x=>x.ToString()).ToArray()));
         }else kicked[p.id]=Now+15;
@@ -49,18 +49,18 @@ public sealed partial class Link {
     }
     void ManagePlayer(Peer p){
         PlayerRow(p,null);
-        if(p.ready)Choice(T("admin: ")+(p.admin?T("on"):T("off")),()=>{p.admin=!p.admin;Permissions(p);PublishRoster();BuildPage();});
-        Choice(T("spectator: ")+(p.spectating?T("on"):T("off")),()=>ToggleSpectator(p));
+        if(p.ready)Choice("admin: "+(p.admin?"on":"off"),()=>{p.admin=!p.admin;Permissions(p);PublishRoster();BuildPage();});
+        Choice("spectator: "+(p.spectating?"on":"off"),()=>ToggleSpectator(p));
         if(!p.spectating){
-            Choice(T("edit: ")+(p.edit?T("on"):T("off")),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});
-            Choice(T("spawn: ")+(p.spawn?T("on"):T("off")),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
-            Choice(T("delete: ")+(p.delete && p.edit?T("on"):T("off")),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
-            Choice(T("clear: ")+(p.clear?T("on"):T("off")),()=>{p.clear=!p.clear;Permissions(p);BuildPage();});
-            Choice(T("items: ")+p.limit,()=>{p.limit=p.limit==Wire.MaxObjects?50:p.limit==50?200:p.limit==200?1000:Wire.MaxObjects;PublishRights(p);BuildPage();});
+            Choice("edit: "+(p.edit?"on":"off"),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});
+            Choice("spawn: "+(p.spawn?"on":"off"),()=>{p.spawn=!p.spawn;Permissions(p);BuildPage();});
+            Choice("delete: "+(p.delete && p.edit?"on":"off"),p.edit?(Action)(()=>{p.delete=!p.delete;Permissions(p);BuildPage();}):null);
+            Choice("clear: "+(p.clear?"on":"off"),()=>{p.clear=!p.clear;Permissions(p);BuildPage();});
+            Choice("items: "+p.limit,()=>{p.limit=p.limit==Wire.MaxObjects?50:p.limit==50?200:p.limit==200?1000:Wire.MaxObjects;PublishRights(p);BuildPage();});
         }
-        if(p.ready && !p.spectating)Choice(T("transfer host"),()=>Transfer(p));
-        Choice(T("kick"),()=>Moderate(p,false));
-        Choice(T("ban"),()=>DialogBoxManager.Dialog(T("Ban this player for this room?"),new DialogButton(T("cancel"),true),new DialogButton(T("ban"),true,()=>Moderate(p,true))));
+        if(p.ready && !p.spectating)Choice("transfer host",()=>Transfer(p));
+        Choice("kick",()=>Moderate(p,false));
+        Choice("ban",()=>DialogBoxManager.Dialog("Ban this player for this room?",new DialogButton("cancel",true),new DialogButton("ban",true,()=>Moderate(p,true))));
         BackRow();
     }
     void ChangeSaveLimit(){
@@ -73,7 +73,7 @@ public sealed partial class Link {
         if(host){RunClear(button);return;}
         if(!Guest)return;
         var player=peers[0];
-        if(!player.ready || !player.clear){Log("Очистка выключена хостом");return;}
+        if(!player.ready || !player.clear){Log("Clearing disabled by host");return;}
         Send(player,Op.Clear);
     }
     void RunClear(ClearButtonBehaviour button){

@@ -57,7 +57,7 @@ public sealed partial class Link {
         foreach(var selected in SelectionController.Main.SelectedObjects.ToArray()){
             int id,index;
             if(!selected || !selected.rigidbody || !self.Address(selected.rigidbody,out id,out index) || !sent.Add(id))continue;
-            if(!p.edit || !p.delete){self.Log("Хост отключил удаление");return false;}
+            if(!p.edit || !p.delete){self.Log("Deletion disabled by host");return false;}
             self.Send(p,Op.Action,w=>{w.Write((byte)Act.Delete);WritePos(w,selected.transform.position);w.Write(id);w.Write(0f);w.Write((byte)index);});
         }
         return false;
@@ -65,7 +65,7 @@ public sealed partial class Link {
     static bool MenuAction(System.Reflection.MethodBase __originalMethod,ContextMenuBehaviour __instance){
         if(LocalOnly())return true;
         var p=self.peers[0];
-        if(!p.edit || (__originalMethod.Name=="DeleteAction" && !p.delete)){self.Log("Хост запретил это действие");__instance.Hide();return false;}
+        if(!p.edit || (__originalMethod.Name=="DeleteAction" && !p.delete)){self.Log("Action disabled by host");__instance.Hide();return false;}
         if(__originalMethod.Name=="DeleteAction"){DeleteSelection();__instance.Hide();return false;}
         foreach(var selected in SelectionController.Main.SelectedObjects.ToArray()){
             if(!selected || !selected.rigidbody)continue;
@@ -87,7 +87,7 @@ public sealed partial class Link {
     static bool WireDelete(WireBehaviour __instance){
         if(LocalOnly())return true;
         foreach(var pair in self.cables)if(pair.Value==__instance){
-            if(!self.peers[0].edit || !self.peers[0].delete){self.Log("Хост отключил удаление");return false;}
+            if(!self.peers[0].edit || !self.peers[0].delete){self.Log("Deletion disabled by host");return false;}
             self.Send(self.peers[0],Op.Cable,w=>{w.Write(pair.Key);w.Write(false);});return false;
         }
         return true;
@@ -111,7 +111,7 @@ public sealed partial class Link {
         if(self.host){self.kinds[__0]=kind;return true;}
         var data=self.EncodeJoint(0,kind,__0,null,visual);
         __0.enabled=false;Destroy(__0);
-        if(!self.peers[0].edit)self.Log("Хост отключил изменение сцены");
+        if(!self.peers[0].edit)self.Log("Editing disabled by host");
         else if(data!=null)self.Send(self.peers[0],Op.Cable,w=>w.Write(data));
         return false;
     }

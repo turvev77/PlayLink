@@ -22,7 +22,7 @@ public sealed partial class Link {
                 try{SyncRecords(p);FlushBatch(p);}
                 finally{p.collect=null;}
                 if(buffer.Length>SnapshotLimit){
-                    Send(p,Op.Feedback,w=>w.Write("Снимок сцены больше 16 МиБ"));
+                    Send(p,Op.Feedback,w=>w.Write("Scene snapshot exceeds 16 MiB"));
                     Trace("snapshot limit exceeded");return;
                 }
                 int size=(int)buffer.Length;long token=++p.sendSnapshot;var data=buffer.GetBuffer();

@@ -41,7 +41,7 @@ public sealed partial class Link {
                     labels.Add(Wire.Clean((owner.Name??owner.Identifier)+" "+owner.Version,64));
                 }else if(!CatalogBehaviour.Main.Catalog.Items.Contains(a))labels.Add(Wire.Clean(a.name,48));
             }
-            label=labels.Count==0?"базовый каталог":Wire.Clean(string.Join(", ",labels.Take(6).ToArray()),180);
+            label=labels.Count==0?"base catalog":Wire.Clean(string.Join(", ",labels.Take(6).ToArray()),180);
             if(labels.Count>6)label+=" …";
             using(var sha=System.Security.Cryptography.SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-","");
@@ -76,7 +76,7 @@ public sealed partial class Link {
         }catch(Exception e){
             initialisedMods.Remove(obj);initialisedMods.Add(obj,false);
             Logger.LogWarning("Mod spawn "+a.name+" "+e);
-            Log("Ошибка мода · "+Wire.Clean(a.name,60));return false;
+            Log("Mod error · "+Wire.Clean(a.name,60));return false;
         }
     }
     GameObject InstantiateLocal(SpawnableAsset a,Vector2 pos,ref bool flip){

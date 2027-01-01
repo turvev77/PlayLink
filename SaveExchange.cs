@@ -16,21 +16,19 @@ public sealed partial class Link {
     Parcel inbox;
     string inboxFrom;
     void SavePage(){
-        Choice(T("interface"),()=>Go(16));
-        if(host)Choice(T("world backups"),()=>Go(15));
-        if(host)Choice(T("change map"),()=>{mapPage=0;Go(11);});
-        Choice(T("diagnostics"),Diagnostics);
-        if(host)Choice(T("save limit: ")+(saveLimit/1024)+" KiB",ChangeSaveLimit);
-        Choice(T("share selection"),ShareSelection);
-        if(offered!=null)Choice(T("copy shared build"),AcceptSelection);
+
+        Choice("diagnostics",Diagnostics);
+        if(host)Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);
+        Choice("share selection",ShareSelection);
+        if(offered!=null)Choice("copy shared build",AcceptSelection);
         var catalog=CatalogBehaviour.Main;
         if(inbox!=null){
-            Choice(T("from ")+Wire.Clean(inboxFrom,18),null);
-            Choice(T("save ")+inbox.title,AcceptParcel);
-            Choice(T("decline"),()=>{inbox=null;BuildPage();});
+            Choice("from "+Wire.Clean(inboxFrom,18),null);
+            Choice("save "+inbox.title,AcceptParcel);
+            Choice("decline",()=>{inbox=null;BuildPage();});
         }
         if(catalog && catalog.SelectedContraption!=null && catalog.SelectedContraptionMetaData!=null){
-            Choice(T("send ")+Wire.Clean(catalog.SelectedContraptionMetaData.Name,26),()=>Go(10));
+            Choice("send "+Wire.Clean(catalog.SelectedContraptionMetaData.Name,26),()=>Go(10));
         }
         BackRow();
     }
@@ -44,15 +42,15 @@ public sealed partial class Link {
         var catalog=CatalogBehaviour.Main;
         if(!catalog || catalog.SelectedContraption==null || catalog.SelectedContraptionMetaData==null || !Active)return;
         var target=host?recipient:peers[0];
-        if(!peers.Contains(target) || !target.ready || target.outgoing!=null || target.waitingToken!=0){Log("Получатель недоступен или передача занята");return;}
-        if(!host && target.spectating){Log("Наблюдатели не могут отправлять сохранения");return;}
+        if(!peers.Contains(target) || !target.ready || target.outgoing!=null || target.waitingToken!=0){Log("Recipient unavailable or transfer busy");return;}
+        if(!host && target.spectating){Log("Spectators cannot send saves");return;}
         var meta=catalog.SelectedContraptionMetaData;
         try{
             var outline=File.Exists(meta.PathToOutlineFile)?ContraptionOutlineSerialiser.LoadOutline(meta.PathToOutlineFile):default(ContraptionOutline);
             var bytes=EncodeSave(catalog.SelectedContraption.ObjectStates,outline,saveLimit);
             QueueSave(target,host?0:recipient.id,Wire.Clean(meta.Name,32),bytes);
-            Log("Передача постройки · "+recipient.name);CloseNetwork();
-        }catch(Exception e){Logger.LogWarning(e.Message);Log("Проверьте размер и формат сохранения");}
+            Log("Sending build · "+recipient.name);CloseNetwork();
+        }catch(Exception e){Logger.LogWarning(e.Message);Log("Check save size and format");}
     }
     void QueueSave(Peer target,ulong address,string title,byte[] bytes){
         target.returnPeer=null;
@@ -67,7 +65,7 @@ public sealed partial class Link {
         if(p.returnPeer!=null){
             if(peers.Contains(p.returnPeer) && p.returnPeer.ready)Receipt(p.returnPeer,p.returnKey,ok);
             p.returnPeer=null;
-        }else Log(ok?"Постройка доставлена":"Доставка не подтверждена");
+        }else Log(ok?"Build delivered":"Delivery not confirmed");
     }
     void PumpSave(Peer p){
         if(p.waitingToken!=0 && Now>p.receiptUntil)FinishParcel(p,p.waitingToken,false);
@@ -79,7 +77,7 @@ public sealed partial class Link {
             if(!Send(p,Op.SavePart,w=>{
                 w.Write(file.token);w.Write(file.address);w.Write(file.bytes.Length);w.Write(file.offset);
                 if(file.offset==0)w.Write(file.title);w.Write(file.bytes,file.offset,n);
-            })){p.outgoing=null;Log("Передача прервана");return;}
+            })){p.outgoing=null;Log("Transfer interrupted");return;}
             file.offset+=n;
             if(file.offset==file.bytes.Length){p.outgoing=null;p.waitingToken=file.token;p.receiptUntil=Now+135;return;}
         }
@@ -111,7 +109,7 @@ public sealed partial class Link {
         if(inbox!=null){Receipt(p,key,false);return;}
         Peer origin=null;if(!host && address!=0)otherPlayers.TryGetValue(address,out origin);
         inboxFrom=origin!=null?origin.name:(!host && address!=0?"player":p.name);
-        inbox=file;Receipt(p,key,true);Log("Постройка от "+inboxFrom+" · multiplayer → settings");
+        inbox=file;Receipt(p,key,true);Log("Build from "+inboxFrom+" · multiplayer → settings");
         if(open)BuildPage();
     }
     static string LocalSaveName(string title){
@@ -133,11 +131,11 @@ public sealed partial class Link {
     }
     void AcceptParcel(){
         var file=inbox;if(file==null || DialogBox.IsAnyDialogboxOpen)return;
-        DialogBoxManager.Dialog(T("Save a local copy with objects and connections?"),new DialogButton(T("cancel"),true),
-            new DialogButton(T("save"),true,()=>{
+        DialogBoxManager.Dialog("Save a local copy with objects and connections?",new DialogButton("cancel",true),
+            new DialogButton("save",true,()=>{
                 if(file!=inbox || !Active || !scene)return;
-                try{var meta=ImportParcel(file);inbox=null;Log("Сохранено · "+meta.Name);CloseNetwork();}
-                catch(Exception e){Logger.LogWarning(e);Log("Ошибка импорта · "+Wire.Clean(e.Message,80));}
+                try{var meta=ImportParcel(file);inbox=null;Log("Saved · "+meta.Name);CloseNetwork();}
+                catch(Exception e){Logger.LogWarning(e);Log("Import failed · "+Wire.Clean(e.Message,80));}
             }));
     }
 }

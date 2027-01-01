@@ -22,7 +22,7 @@ public sealed partial class Link {
         return false;
     }
     void JoinMap(Map target){
-        if(!target){Remove(peers[0],"Карта хоста недоступна на этом ПК");return;}
+        if(!target){Remove(peers[0],"Host map unavailable on this PC");return;}
         if(AwaitCleanScene(target))return;
         if(!MapReady(target)){pendingMap=target;Travel();}
     }
@@ -38,39 +38,23 @@ public sealed partial class Link {
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.9.5 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.9.6 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
         Map map=FindMap(id);
         if(!map || MapReady(map)){
-            Trace("map unavailable "+Wire.Clean(id));Remove(p,"Карта хоста недоступна на этом ПК");return;
+            Trace("map unavailable "+Wire.Clean(id));Remove(p,"Host map unavailable on this PC");return;
         }
         pendingMap=map;p.seen=Now;
         Trace("host map "+map.name);
         if(CatalogBehaviour.SpawnedGameObjects.Any(o=>o)){
-            status="На карте есть объекты. При переходе они исчезнут.";
+            status="Changing maps will remove the current objects.";
         }else Travel();
-    }
-    Map mapChoice;
-    int mapPage;
-    void MapPage(){
-        if(tab==12 && mapChoice){
-            Choice(T("unsaved changes will be lost"),null);
-            Choice(T("load ")+mapChoice.name,()=>{pendingMap=mapChoice;CloseNetwork();Travel();});
-            BackRow();return;
-        }
-        var maps=MapRegistry.GetAllMaps().Where(x=>x && x!=LoadedMap && !string.IsNullOrEmpty(x.UniqueIdentity) && (x.Prefab || x.InstantiateOverride!=null)).OrderBy(x=>x.name).ToArray();
-        foreach(var m in maps.Skip(mapPage*5).Take(5)){
-            var pick=m;Choice(Wire.Clean(m.name,32),()=>{mapChoice=pick;Go(12);});
-        }
-        if(mapPage>0)Choice(T("previous"),()=>{mapPage--;BuildPage();});
-        if(maps.Length>5*(mapPage+1))Choice(T("next"),()=>{mapPage++;BuildPage();});
-        BackRow();
     }
     void Travel(){
         CloseChat();
-        status="Загрузка карты "+pendingMap.name;
+        status="Loading map "+pendingMap.name;
         Trace("loading "+pendingMap.name);
         started=Now;
         if(Guest){
@@ -90,17 +74,17 @@ public sealed partial class Link {
         loading=SceneManager.LoadSceneAsync("Main",LoadSceneMode.Single);
     }
     void FinishMap(){
-        if(Now-started>110){Stop();status="Карта загружалась слишком долго";return;}
+        if(Now-started>110){Stop();status="Map load timed out";return;}
         if(!loading.isDone || !Global.main || Global.main==scene || !CatalogBehaviour.Main)return;
-        if(!MapReady(pendingMap)){if(Now-started<105)return;Stop();status="Не удалось открыть карту";return;}
+        if(!MapReady(pendingMap)){if(Now-started<105)return;Stop();status="Could not open map";return;}
         scene=Global.main;wasPaused=scene.Paused;wasSlow=scene.SlowMotion;
         loading=null;pendingMap=null;
         if(host){
             foreach(var guest in peers){guest.seen=Now;guest.nextHello=0;guest.loadingUntil=Now+120;}
-            clockNext=scanAt=0;status="Карта загружена";return;
+            clockNext=scanAt=0;status="Map loaded";return;
         }
         var p=peers[0];p.seen=Now;p.nextHello=0;p.challenge=Token();
-        status="Карта загружена. Синхронизация…";Trace("loaded "+Match);
+        status="Map loaded. Syncing…";Trace("loaded "+Match);
     }
 }
 }

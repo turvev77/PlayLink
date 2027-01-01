@@ -41,7 +41,7 @@ public sealed partial class Link {
                     foreach(var child in states[i].ChildComponentData)CaptureComponents(i,child.Key,child.Value,ids,edges);
                 }
                 if(self.Fits(edges)){self.AnnounceBuild(states.Length);return true;}
-                error="Недостаточно места для соединений";
+                error="Connection limit reached";
             }
             self.Log(error);return false;
         }
@@ -59,13 +59,13 @@ public sealed partial class Link {
     float nextBlueprint;
     void SendBuild(Contraption save,bool flip){UploadLayout(save,flip,scene.MousePosition,true);}
     void UploadLayout(Contraption save,bool flip,Vector2 pos,bool saved){
-        if(!peers[0].spawn){Log("Хост отключил создание объектов");return;}
-        if(peers[0].upload!=null){Log("Идёт передача постройки");return;}
+        if(!peers[0].spawn){Log("Object spawning disabled by host");return;}
+        if(peers[0].upload!=null){Log("Build transfer in progress");return;}
         if(Now<nextBlueprint)return;
         var states=save.ObjectStates;
-        if(states==null || states.Length<1 || states.Length>Wire.MaxObjects){Log("Постройка пустая или больше "+Wire.MaxObjects+" объектов");return;}
+        if(states==null || states.Length<1 || states.Length>Wire.MaxObjects){Log("Build is empty or larger than "+Wire.MaxObjects+" objects");return;}
         if(states.Any(x=>string.IsNullOrEmpty(x.SpawnableAssetName) || x.SpawnableAssetName.Length>160 || System.Text.Encoding.UTF8.GetByteCount(x.SpawnableAssetName)>200)){
-            Log("Неподдерживаемое название предмета");return;
+            Log("Unsupported item name");return;
         }
         nextBlueprint=Now+2.1f;
         string hash=saved?Digest(CatalogBehaviour.Main.SelectedContraptionMetaData):"";
@@ -73,7 +73,7 @@ public sealed partial class Link {
             w.Write(hash);w.Write(saved?FileLength(CatalogBehaviour.Main.SelectedContraptionMetaData):0);WritePos(w,pos);w.Write(flip);w.Write(states.Length);
             var ids=new Dictionary<Guid,Endpoint>();var edges=new List<Edge>();
             for(int i=0;i<states.Length;i++){
-                if(stream.Length>Wire.MaxBuildBytes || edges.Count>MaxCables+MaxLinks){Log("Превышен размер постройки");return;}
+                if(stream.Length>Wire.MaxBuildBytes || edges.Count>MaxCables+MaxLinks){Log("Build too large");return;}
                 var state=states[i];w.Write(state.SpawnableAssetName);WriteTransform(w,state.Root);
                 WriteSettings(w,state.RootComponentData);
                 w.Write(state.ChildComponentData.Count);
@@ -83,17 +83,17 @@ public sealed partial class Link {
                 foreach(var child in state.Children){w.Write(child.Key);WriteTransform(w,child.Value);}
                 foreach(var child in state.ChildComponentData)CaptureComponents(i,child.Key,child.Value,ids,edges);
             }
-            if(!Fits(edges) || stream.Length>Wire.MaxBuildBytes){Log("Превышен размер постройки");return;}
+            if(!Fits(edges) || stream.Length>Wire.MaxBuildBytes){Log("Build too large");return;}
             w.Write(edges.Count);
             foreach(var e in edges){
                 Endpoint target;
-                if(e.other!=Guid.Empty && !ids.TryGetValue(e.other,out target)){Log("Не найдена деталь соединения");return;}
+                if(e.other!=Guid.Empty && !ids.TryGetValue(e.other,out target)){Log("Missing connection endpoint");return;}
                 target=e.other==Guid.Empty?new Endpoint{index=-1,path=""}:ids[e.other];
                 w.Write(e.kind);w.Write(e.from.index);w.Write(e.from.path);w.Write(target.index);w.Write(target.path);
                 WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);w.Write(e.color.r);w.Write(e.color.g);w.Write(e.color.b);w.Write(e.color.a);w.Write(e.hidden);w.Write(e.strength);w.Write(e.slack);
             }
-            if(stream.Length>Wire.MaxBuildBytes){Log("Описание постройки больше 8 МиБ");return;}
-            if(stream.Length>peers[0].maxBytes){Log("Превышен лимит сохранения комнаты");return;}
+            if(stream.Length>Wire.MaxBuildBytes){Log("Build data exceeds 8 MiB");return;}
+            if(stream.Length>peers[0].maxBytes){Log("Room save limit exceeded");return;}
             int n=(int)stream.Length;
             var zip=Wire.Compress(stream.GetBuffer(),n);
             var p=peers[0];
@@ -108,7 +108,7 @@ public sealed partial class Link {
         for(int i=0;i<8 && p.backlog.Count==0;i++){
             int length=b.buffer.Length,n=Math.Min(1040,length-b.used);
             if(!Send(p,Op.Blueprint,w=>{w.Write(b.used);w.Write(length);w.Write(b.raw);w.Write(b.buffer,b.used,n);})){
-                p.upload=null;Log("Не удалось передать постройку");return;
+                p.upload=null;Log("Could not send build");return;
             }
             b.used+=n;
             if(b.used==length){p.upload=null;return;}
@@ -122,13 +122,13 @@ public sealed partial class Link {
         int bodies=count,objects=world.Count;
         var sizes=new Dictionary<string,int>();
         foreach(string name in names){
-            if(++objects>Wire.MaxObjects)return "На карте недостаточно места для постройки";
+            if(++objects>Wire.MaxObjects)return "Not enough space for this build";
             int n;
             if(!sizes.TryGetValue(name,out n)){
-                var a=Allowed(name,true);if(!a)return "Недоступен предмет "+Wire.Clean(name,60);
+                var a=Allowed(name,true);if(!a)return "Item unavailable: "+Wire.Clean(name,60);
                 sizes[name]=n=a.Prefab.GetComponentsInChildren<Rigidbody2D>(true).Length;
             }
-            if(n==0 || n>128 || (bodies+=n)>Wire.MaxBodies)return "Постройка превышает лимит физических тел";
+            if(n==0 || n>128 || (bodies+=n)>Wire.MaxBodies)return "Build exceeds physics body limit";
         }
         return null;
     }
@@ -168,7 +168,7 @@ public sealed partial class Link {
         if(!p.spawn || length<1 || length>saveLimit || raw<0 || raw>saveLimit || (raw!=0 && raw<=length))return;
         if(offset==0){
             p.build=null;
-            if(Now<p.nextBuild){Send(p,Op.Feedback,w=>w.Write("Подождите перед следующей вставкой"));return;}
+            if(Now<p.nextBuild){Send(p,Op.Feedback,w=>w.Write("Wait before pasting again"));return;}
             p.nextBuild=Now+2;p.build=new Build{buffer=new byte[length],raw=raw};
         }
         var plan=p.build;
@@ -183,8 +183,8 @@ public sealed partial class Link {
         if(raw>0)using(var compressed=new BinaryReader(new MemoryStream(plan.buffer)))plan.buffer=Wire.Expand(compressed,raw,Wire.MaxBuildBytes);
         using(var input=new BinaryReader(new MemoryStream(plan.buffer))){
             plan.digest=Wire.Str(input,64);plan.fileLength=input.ReadInt64();plan.pos=ReadPos(input);plan.flip=input.ReadBoolean();plan.total=input.ReadInt32();
-            if(!HasSpace(p,plan.total)){Send(p,Op.Feedback,w=>w.Write("Лимит предметов игрока"));return;}
-            if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("На карте недостаточно места для постройки"));return;}
+            if(!HasSpace(p,plan.total)){Send(p,Op.Feedback,w=>w.Write("Player item limit"));return;}
+            if(plan.total<1 || plan.total>Wire.MaxObjects-world.Count){Send(p,Op.Feedback,w=>w.Write("Not enough space for this build"));return;}
             int settings=Wire.MaxBodies*8,paths=32768;
             for(int i=0;i<plan.total;i++){
                 var piece=new Piece{name=Wire.Str(input,200),pos=ReadPos(input),size=ReadPos(input),rotation=Wire.Number(input,1000000)};
@@ -218,15 +218,15 @@ public sealed partial class Link {
             string result=Place(plan);
             Trace("blueprint parts="+plan.total+" result="+(result??"ok"));
             if(result!=null)Send(p,Op.Feedback,w=>w.Write(result));
-        }catch(Exception e){Logger.LogWarning(e);Send(p,Op.Feedback,w=>w.Write("Ошибка загрузки постройки"));}
+        }catch(Exception e){Logger.LogWarning(e);Send(p,Op.Feedback,w=>w.Write("Could not load build"));}
     }
     string Place(Build b){
-        if(world.Count+b.total>Wire.MaxObjects)return "Лимит объектов";
-        if(!Fits(b.edges))return "Недостаточно места для соединений";
+        if(world.Count+b.total>Wire.MaxObjects)return "Object limit";
+        if(!Fits(b.edges))return "Connection limit reached";
         var error=CheckBuild(b.pieces.Select(x=>x.name));if(error!=null)return error;
         foreach(var piece in b.pieces){
             var delta=piece.pos;if(b.flip)delta.x=-delta.x;
-            if(Mathf.Abs(piece.size.x)>1000 || Mathf.Abs(piece.size.y)>1000 || !Valid(delta+b.pos) || piece.size.x==0 || piece.size.y==0)return "Некорректное положение или размер детали";
+            if(Mathf.Abs(piece.size.x)>1000 || Mathf.Abs(piece.size.y)>1000 || !Valid(delta+b.pos) || piece.size.x==0 || piece.size.y==0)return "Invalid part position or size";
         }
         AnnounceBuild(b.total);
         // Never deserialize objects, paths or component types supplied by a peer.
@@ -236,17 +236,17 @@ public sealed partial class Link {
                 var saved=ContraptionSerialiser.LoadContraption(button.Local);
                 if(saved==null || !saved.ObjectStates.Select(o=>o.SpawnableAssetName).SequenceEqual(b.pieces.Select(x=>x.name)))break;
                 var local=ObjectStateConverter.Convert(saved.ObjectStates,b.pos,b.flip);
-                if(local.Length!=b.total)return "Игра не восстановила все детали";
+                if(local.Length!=b.total)return "Some parts could not be restored";
                 RegisterBuild(local,b);return null;
             }
         }
         var states=b.pieces.Select(x=>x.state).ToArray();
         var roots=ConvertLayout(states,b);
-        if(roots.Length!=states.Length)return "Игра не восстановила все детали";
+        if(roots.Length!=states.Length)return "Some parts could not be restored";
         for(int i=0;i<roots.Length;i++){
             if(!InitialiseMod(roots[i],Allowed(b.pieces[i].name,true))){
                 foreach(var root in roots)if(root){CatalogBehaviour.SpawnedGameObjects.Remove(root);Destroy(root);}
-                return "Ошибка мода при вставке постройки";
+                return "Mod error while pasting";
             }
         }
         int skipped=0;
@@ -274,7 +274,7 @@ public sealed partial class Link {
             }
         }
         RegisterBuild(roots,b);
-        return skipped==0?null:"Не удалось восстановить связей: "+skipped;
+        return skipped==0?null:"Failed connections: "+skipped;
     }
     // Layout-only states contain no component references. Restore all cross-group
     // connections afterwards, then register one undo action for the whole paste.
@@ -298,7 +298,7 @@ public sealed partial class Link {
     }
     void RegisterBuild(GameObject[] roots,Build plan){Bulk(()=>RegisterRecords(roots,plan));}
     void RegisterRecords(GameObject[] roots,Build plan){
-        UndoControllerBehaviour.RegisterAction(new PasteLoadAction(roots,"Постройка"));
+        UndoControllerBehaviour.RegisterAction(new PasteLoadAction(roots,"Build"));
         All(Op.Blueprint,w=>w.Write(true));
         try{
             for(int i=0;i<roots.Length && i<plan.total;i++){

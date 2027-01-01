@@ -39,43 +39,27 @@ public sealed partial class Link {
     }
     readonly Dictionary<Peer,TextMeshProUGUI> roster=new Dictionary<Peer,TextMeshProUGUI>();
     string PlayerLabel(Peer p){return Wire.Clean(p.name,18)+" · "+(p.ready?p.rtt+" ms":"…");}
-    void TintRow(Button row,byte tint){
-        var color=palette[tint%palette.Length];
-        var text=row.GetComponent<TextMeshProUGUI>();
-        var colors=row.colors;
-        colors.normalColor=colors.disabledColor=colors.selectedColor=Color.white;
-        row.colors=colors;text.color=Color.white;
-        var margin=text.margin;
-        float size=text.fontSize;
-        margin.x+=size; text.margin=margin;
-        if(!pointerIcon)pointerIcon=MakePointer();
-        var icon=new GameObject("Cursor",typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();
-        icon.transform.SetParent(row.transform,false);icon.texture=pointerIcon;icon.color=color;
-        var r=icon.rectTransform;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,.5f);
-        r.sizeDelta=new Vector2(size*.58f,size*.84f);r.anchoredPosition=new Vector2(margin.x-size,0);
-        text.richText=true;
-    }
     string ColoredName(string name,byte tint,string detail){
         var clean=Wire.Clean(name??"",18).Replace("<","‹").Replace(">","›");
-        return "<color=#"+ColorUtility.ToHtmlStringRGB(palette[tint%palette.Length])+">"+clean+"</color><color=#929292> · "+detail+"</color>";
+        return "<color=#"+ColorUtility.ToHtmlStringRGB(palette[tint%palette.Length])+">"+clean+"</color><color=#929292> "+detail+"</color>";
     }
     void PlayerRow(Peer p,Action action){
-        var row=Choice(PlayerLabel(p),action);TintRow(row,p.tint);Face(row,p.id);
+        var row=Choice(PlayerLabel(p),action);Face(row,p.id);
         roster[p]=row.GetComponent<TextMeshProUGUI>();UpdatePlayer(p,roster[p]);
     }
     void UpdatePlayer(Peer p,TextMeshProUGUI text){
-        text.text=ColoredName(p.name,p.tint,Guest && peers[0]==p?T("host")+" · "+p.rtt+" ms":p.admin?T("admin"):p.ready?p.rtt+" ms":"…");
-        var child=text.transform.Find("Cursor");var icon=child?child.GetComponent<RawImage>():null;if(icon)icon.color=palette[p.tint%palette.Length];
+        text.text=ColoredName(p.name,p.tint,Guest && peers[0]==p?"host "+p.rtt+" ms":p.admin?"admin":p.ready?p.rtt+" ms":"…");
+
     }
     void OwnRow(){
-        var row=Choice(T("you"),()=>{myColor=(byte)((myColor+1)%palette.Length);BuildPage();});
-        TintRow(row,myColor);Face(row,SteamClient.SteamId.Value);
-        row.GetComponent<TextMeshProUGUI>().text=ColoredName(SteamClient.Name,myColor,T(host?"host":Guest && peers[0].admin?"admin":"you"));
+        var row=Choice("you",()=>{myColor=(byte)((myColor+1)%palette.Length);BuildPage();});
+        Face(row,SteamClient.SteamId.Value);
+        row.GetComponent<TextMeshProUGUI>().text=ColoredName(SteamClient.Name,myColor,host?"host":Guest && peers[0].admin?"admin":"you");
     }
     RectTransform rosterGap,backGap;
     void BackRow(){
         backGap=Gap("Back spacing",1f);
-        Choice(T("back"),Back);
+        Choice("back",Back);
     }
     void SeparateRoster(){
         rosterGap=Gap("Roster spacing",.42f);
@@ -117,7 +101,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab==16)Go(Active?9:0);else if(tab==15)Go(9);else if(tab==13){tab=5;BuildPage();}else if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
+        if(tab==13){tab=5;BuildPage();}else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -132,20 +116,20 @@ public sealed partial class Link {
     void BuildPage(){
         if(!network || !open)return;
         ResetRows();lastMenuState=MenuState();
-        if(entering){Choice(T("password required"),null);return;}
+        if(entering){Choice("password required",null);return;}
         if(request!=null){
-            Choice(T(creating?"creating game…":"joining game…"),null);
-            Choice(T("cancel"),Back);return;
+            Choice(creating?"creating game…":"joining game…",null);
+            Choice("cancel",Back);return;
         }
         if(pendingMap && !loadingScene){
-            Choice(T("unsaved changes will be lost"),null);
-            Choice(T("change map"),()=>{CloseNetwork();Travel();});
-            Choice(T("cancel"),Back);return;
+            Choice("unsaved changes will be lost",null);
+            Choice("continue",()=>{CloseNetwork();Travel();});
+            Choice("cancel",Back);return;
         }
-        if(loadingScene){Choice(T("loading…"),null);return;}
-        if(tab==16){InterfacePage();return;}
+        if(loadingScene){Choice("loading…",null);return;}
+        
         if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){
-            Choice(T("steam offline"),null);Choice(T("interface"),()=>Go(16));Choice(T("retry"),BuildPage);BackRow();return;
+            Choice("steam offline",null);Choice("retry",BuildPage);BackRow();return;
         }
         RoomPage();
     }
@@ -153,17 +137,17 @@ public sealed partial class Link {
         if(tab==1){RoomsList();return;}
         if(!Active){
             if(tab==4){RequiredMods();return;}
-            if(tab==0 && conflicts.Count>0)Choice(T("required mods"),()=>Go(4));
+            if(tab==0 && conflicts.Count>0)Choice("required mods",()=>Go(4));
             if(tab==5){ServerPage();return;}
             if(tab==13){RoomInfo();return;}
             if(tab==6){HostPage();return;}
-            Choice(T("host game"),()=>{LoadOptions();Go(6);});
-            Choice(T("join game"),()=>Go(1));
-            Choice(T("public games"),Browse);Choice(T("interface"),()=>Go(16));BackRow();return;
+            Choice("host game",()=>{LoadOptions();Go(6);});
+            Choice("join game",()=>Go(1));
+            Choice("public games",Browse);BackRow();return;
         }
         if(Guest && peers[0].admin && tab==14){AdminPage();return;}
-        if(host && tab==15){BackupPage();return;}
-        if(host && (tab==11 || tab==12)){MapPage();return;}
+
+
         if(tab==9){SavePage();return;}
         if(tab==10){ChooseRecipient();return;}
         if(tab==3 && !peers.Contains(selectedPeer)){tab=0;selectedPeer=null;}
@@ -177,18 +161,18 @@ public sealed partial class Link {
                 var player=p;
                 PlayerRow(player,()=>{selectedPeer=player;Go(3);});
             }
-            if(peers.Count>4)Choice(T(listPage==0?"more players":"previous players"),()=>{listPage=1-listPage;BuildPage();});
-            Choice(T("invite friends"),()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
+            if(peers.Count>4)Choice(listPage==0?"more players":"previous players",()=>{listPage=1-listPage;BuildPage();});
+            Choice("invite friends",()=>{if(room.HasValue)SteamFriends.OpenGameInviteOverlay(room.Value.Id);});
         }else if(Guest){
             var p=peers[0];
             PlayerRow(p,null);OwnRow();
             foreach(var q in otherPlayers.Values.Where(x=>Now-x.lastPointer<2).Take(6))PlayerRow(q,null);
-            if(p.admin)Choice(T("moderate"),()=>Go(14));
-            Choice(T("resync"),()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
+            if(p.admin)Choice("moderate",()=>Go(14));
+            Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
         SeparateRoster();
-        Choice(T(host?"close game room":"disconnect"),()=>{Stop();CloseNetwork();});
-        Choice(T("settings"),()=>Go(9));
+        if(!host)Choice("disconnect",()=>{Stop();CloseNetwork();});
+        Choice("settings",()=>Go(9));
         BackRow();
     }
     void RoomsList(){
@@ -201,16 +185,16 @@ public sealed partial class Link {
                 if(id!=0){pickingMap=false;JoinRoom(id);BuildPage();}
             });
         }
-        if(list.Length==0)Choice(T("no games found"),null);
-        if(listPage>0)Choice(T("previous"),()=>{listPage--;BuildPage();});
-        if((listPage+1)*4<list.Length)Choice(T("next"),()=>{listPage++;BuildPage();});
-        Choice(T("refresh"),BuildPage);BackRow();
+        if(list.Length==0)Choice("no games found",null);
+        if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
+        if((listPage+1)*4<list.Length)Choice("next",()=>{listPage++;BuildPage();});
+        Choice("refresh",BuildPage);BackRow();
     }
     void Diagnostics(){
-        var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+(russian?" мс   разброс ":" ms   jitter ")+p.jitter.ToString("F0")+(russian?" мс   потери ":" ms   ping loss ")+(p.probes==0?"—":(100f*(p.probes-p.answers)/p.probes).ToString("F1")+"%")).ToArray());
-        DialogBoxManager.Dialog(fps.ToString("F0")+" FPS   "+count+(russian?" тел\nSteam Relay   ":" bodies\nSteam Relay   ")+SteamNetworkingUtils.Status+"\n"+info,
-            new DialogButton(T("copy log path"),true,()=>GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PPGO.log")),
-            new DialogButton(T("back"),true));
+        var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+" ms   jitter "+p.jitter.ToString("F0")+" ms   ping loss "+(p.probes==0?"—":(100f*(p.probes-p.answers)/p.probes).ToString("F1")+"%")).ToArray());
+        DialogBoxManager.Dialog(fps.ToString("F0")+" FPS   "+count+" bodies\nSteam Relay   "+SteamNetworkingUtils.Status+"\n"+info,
+            new DialogButton("copy log path",true,()=>GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PPGO.log")),
+            new DialogButton("back",true));
     }
     void MenuTick(){
         if(quitting)return;
@@ -225,7 +209,7 @@ public sealed partial class Link {
             else if(Global.main && Global.main.PauseMenu)source=Global.main.PauseMenu.GetComponentsInChildren<Button>(true).FirstOrDefault(b=>b.name=="Resume");
             if(!source)return;
             CloseNetwork();play=source;inPause=!main;
-            network=Choice(T("multiplayer"),ShowNetwork);rows.Clear();
+            network=Choice("multiplayer",ShowNetwork);rows.Clear();
             network.transform.SetSiblingIndex(play.transform.GetSiblingIndex()+1);
             if(main)play.onClick.AddListener(()=>pickingMap=false);
         }
@@ -248,4 +232,3 @@ public sealed partial class Link {
     }
 }
 }
-

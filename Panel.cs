@@ -8,7 +8,7 @@ public sealed partial class Link {
     
     Friend[] friends=new Friend[0];
 
-    void Log(string s){if(Active)History("· "+Wire.Clean(s,150));if(!hideOverlay && Global.main)NotificationControllerBehaviour.Show(Wire.Clean(s,150));}
+    void Log(string s){if(Active)History("· "+Wire.Clean(s,150));if(Global.main)NotificationControllerBehaviour.Show(Wire.Clean(s,150));}
     void Refresh(){
         friends=SteamClient.IsValid ? SteamFriends.GetFriends().Where(f=>f.IsOnline).OrderByDescending(f=>f.IsPlayingThisGame).ToArray():new Friend[0];
     }
@@ -66,12 +66,12 @@ public sealed partial class Link {
     }
     void DrawPointer(Peer p,Color color){
         if(p.cursorSeq==0 || Now-p.lastPointer>=1)return;
-        color.a=cursorOpacity*.01f;
+        
         var v=scene.camera.WorldToScreenPoint(CursorAt(p));
         if(v.z<0 || v.x<0 || v.y<0 || v.x>Screen.width || v.y>Screen.height){if(v.z>=0 && Event.current.type==EventType.Repaint)Direction(new Vector2(v.x,Screen.height-v.y),color);return;}
         if(!pointerIcon)pointerIcon=MakePointer();
         float x=Mathf.Round(v.x),y=Mathf.Round(Screen.height-v.y);
-        float scale=cursorSize*.01f*Mathf.Clamp(Screen.height/1440f,.88f,1.65f);
+        float scale=Mathf.Clamp(Screen.height/1440f,.88f,1.65f);
         var saved=GUI.color;
         var label=new GUIContent(p.name);
         var size=GUI.skin.label.CalcSize(label);
@@ -90,10 +90,10 @@ public sealed partial class Link {
         GUI.color=saved;
     }
     void OnGUI(){
-        if(hideOverlay || !Active)return;
+        if(!Active)return;
         int progress=WorldPercent();
         if(progress>=0 && Event.current.type==EventType.Repaint)
-            GUI.Box(new Rect(Screen.width*.5f-100,Screen.height-60,200,30),T("loading…")+" "+progress+"%");
+            GUI.Box(new Rect(Screen.width*.5f-100,Screen.height-60,200,30),"loading…"+" "+progress+"%");
         if(!scene || !scene.camera || open || scene.GetPausedMenu())return;
         if(Event.current.type!=EventType.Repaint)return;
         DrawConnection();if(scene)DrawBuilding();

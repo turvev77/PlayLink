@@ -121,7 +121,7 @@ public sealed partial class Link {
             if(n<1 || n>Wire.MaxObjects)throw new InvalidDataException();
             var states=new ObjectState[n];
             for(int i=0;i<n;i++){
-                string name=Wire.Str(r,160);if(!Allowed(name,true))throw new InvalidDataException("Нет предмета "+Wire.Clean(name,50));
+                string name=Wire.Str(r,160);if(!Allowed(name,true))throw new InvalidDataException("Missing item: "+Wire.Clean(name,50));
                 var state=states[i]=new ObjectState(name,ReadTransform(r),new Dictionary<string,TransformPrototype>());
                 var prefab=Allowed(name,true).Prefab.transform;
                 state.RootComponentData=ReadSettings(r,prefab,"",ref settings,ReadParts(r,ref budget));

@@ -28,17 +28,17 @@ public sealed partial class Link {
     void Prompt(string title,string initial,int length,bool secret,Action<string> done,Action cancel=null){
         if(DialogBox.IsAnyDialogboxOpen)return;
         DialogBox box=null;
-        box=DialogBoxManager.TextEntry(title,"",new DialogButton(T("cancel"),true,()=>{if(cancel!=null)cancel();}),
-            new DialogButton(T("ok"),true,()=>{var value=box.EnteredText??"";if(secret)box.EnteredText="";done(secret?value:Wire.Clean(value,length).Trim());}));
+        box=DialogBoxManager.TextEntry(title,"",new DialogButton("cancel",true,()=>{if(cancel!=null)cancel();}),
+            new DialogButton("ok",true,()=>{var value=box.EnteredText??"";if(secret)box.EnteredText="";done(secret?value:Wire.Clean(value,length).Trim());}));
         box.InputField.characterLimit=length;
         if(secret){box.InputField.contentType=TMP_InputField.ContentType.Password;box.InputField.asteriskChar='*';}
         box.EnteredText=initial;
     }
     void HostPage(){
-        Choice(T("name: ")+roomTitle,()=>Prompt(T("room name"),roomTitle,36,false,x=>{roomTitle=x;BuildPage();}));
-        Choice(T("players: ")+seats,()=>{seats=seats==Capacity?2:seats+1;BuildPage();});
-        Choice(T(discoverable?"public":"friends only"),()=>{discoverable=!discoverable;BuildPage();});
-        SeparateRoster();Choice(T("create game"),()=>{StoreOptions();StartRoom(discoverable);});BackRow();
+        Choice("name: "+roomTitle,()=>Prompt("room name",roomTitle,36,false,x=>{roomTitle=x;BuildPage();}));
+        Choice("players: "+seats,()=>{seats=seats==Capacity?2:seats+1;BuildPage();});
+        Choice(discoverable?"public":"friends only",()=>{discoverable=!discoverable;BuildPage();});
+        SeparateRoster();Choice("create game",()=>{StoreOptions();StartRoom(discoverable);});BackRow();
     }
     static string Label(Lobby l){
         var name=l.GetData("name");
@@ -59,11 +59,11 @@ public sealed partial class Link {
             var pick=lobby;
             Choice((Locked(pick)?"* ":"")+Label(pick)+" · "+pick.MemberCount+"/"+Limit(pick),()=>{selectedRoom=pick;tab=13;BuildPage();});
         }
-        Choice(T("refresh"),Browse);
+        Choice("refresh",Browse);
     }
     void RoomInfo(){
         var l=selectedRoom;
-        Choice(Label(l),null);Choice(T("host: ")+Wire.Clean(l.Owner.Name,24),null);
+        Choice(Label(l),null);Choice("host: "+Wire.Clean(l.Owner.Name,24),null);
         Choice(Wire.Clean(l.GetData("title"),30)+" · "+l.MemberCount+"/"+Limit(l),null);
         var about=Wire.Clean(l.GetData("about")??"",96);
         for(int i=0;i<about.Length;i+=32)Choice(about.Substring(i,Math.Min(32,about.Length-i)),null);
@@ -78,7 +78,7 @@ public sealed partial class Link {
     }
     void ContinueJoin(Lobby l){
         entering=false;
-        if(!Global.main){startingScene=true;loadStart=Now;status="Загрузка карты…";}
+        if(!Global.main){startingScene=true;loadStart=Now;status="Loading map…";}
         else{Add(l.Owner);JoinMap(FindMap(l.GetData("map")));}
     }
     void BeginJoin(Lobby l){
@@ -86,7 +86,7 @@ public sealed partial class Link {
         if(!Locked(l)){ContinueJoin(l);return;}
         if(DialogBox.IsAnyDialogboxOpen){LeaveRoom();return;}
         entering=true;
-        Prompt(T("room password"),"",48,true,x=>{
+        Prompt("room password","",48,true,x=>{
             if(!room.HasValue || room.Value.Id.Value!=l.Id.Value)return;
             if(x.Length==0){LeaveRoom();return;}
             roomKey=KeyFor(x,l.Id.Value);ContinueJoin(l);
@@ -108,7 +108,7 @@ public sealed partial class Link {
     void AccessReply(Peer p,BinaryReader r){
         if(p.ready || host || r.ReadInt64()!=p.challenge)return;
         p.nonce=r.ReadInt64();
-        if(roomKey==null || p.nonce==0){Remove(p,"Неверный пароль комнаты",false);return;}
+        if(roomKey==null || p.nonce==0){Remove(p,"Wrong room password",false);return;}
         p.nextHello=Now+.2f;
     }
 }

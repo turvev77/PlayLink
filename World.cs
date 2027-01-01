@@ -265,10 +265,10 @@ public sealed partial class Link {
         if(world.Count>=Wire.MaxObjects)return;
         var a=Allowed(record.name,true);
         if(!a && record.name.StartsWith("@",StringComparison.Ordinal)){CreateSecondary(record);return;}
-        if(!a){status="Недоступно · "+record.name;Trace(status);Log(status);return;}
+        if(!a){status="Unavailable · "+record.name;Trace(status);Log(status);return;}
         var obj=Make(a,record.pos,false);if(!obj)return;
         if(obj.GetComponentsInChildren<Rigidbody2D>(true).Length!=record.bodyCount){
-            Destroy(obj);Log("Различается физика предмета · "+Wire.Clean(record.name,60));return;
+            Destroy(obj);Log("Item physics mismatch · "+Wire.Clean(record.name,60));return;
         }
         Resize(obj.transform,record.size);
         obj.transform.rotation=Quaternion.Euler(0,0,record.angle);

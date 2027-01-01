@@ -59,7 +59,7 @@ public sealed partial class Link {
             float gap=Now-p.seen;bool stalled=gap>3;
             if(!stalled && Now>=p.warningUntil)continue;
             var saved=GUI.color;
-            var msg=(host?Wire.Clean(p.name,16)+"  ":"")+(stalled?(russian?"Нет ответа · ":"No response · ")+(int)gap+(russian?" с":" s"):(russian?"Слабая связь · ":"Weak connection · ")+p.rtt+" ms");
+            var msg=(host?Wire.Clean(p.name,16)+"  ":"")+(stalled?"No response · "+(int)gap+" s":"Weak connection · "+p.rtt+" ms");
             float width=GUI.skin.label.CalcSize(new GUIContent(msg)).x+10;
             var box=new Rect((Screen.width-width)*.5f,12,width,26);
             GUI.color=Color.black;GUI.Label(new Rect(box.x+1,box.y+1,width,26),msg);

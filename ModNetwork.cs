@@ -79,8 +79,8 @@ public sealed partial class Link {
                 data+=chunk;
             }
             if(CompareMods(data,Requirements()))return true;
-            RoomFailure("Разные моды · multiplayer → required mods");
-        }catch(Exception e){conflicts.Clear();Trace("mod list "+e.Message);RoomFailure("Не удалось прочитать список модов");}
+            RoomFailure("Different mods · multiplayer → required mods");
+        }catch(Exception e){conflicts.Clear();Trace("mod list "+e.Message);RoomFailure("Could not read mod list");}
         return false;
     }
     void RequiredMods(){
@@ -88,8 +88,8 @@ public sealed partial class Link {
             ulong id=m.workshop;
             Choice(Wire.Clean(m.name,48),id==0?null:(Action)(()=>Application.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id="+id)));
         }
-        if(listPage>0)Choice(T("previous"),()=>{listPage--;BuildPage();});
-        if((listPage+1)*5<conflicts.Count)Choice(T("next"),()=>{listPage++;BuildPage();});
+        if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
+        if((listPage+1)*5<conflicts.Count)Choice("next",()=>{listPage++;BuildPage();});
         BackRow();
     }
     public static event Action<ulong,string,byte[]> ModMessage;

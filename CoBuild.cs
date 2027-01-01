@@ -51,7 +51,7 @@ public sealed partial class Link {
             if(!a.IsValid())continue;
             a.Undo();scanAt=0;nextWires=0;return;
         }
-        Send(p,Op.Feedback,w=>w.Write("Нет действий для отмены"));
+        Send(p,Op.Feedback,w=>w.Write("Nothing to undo"));
     }
     int[] SelectedIds(int limit){
         var selected=new HashSet<int>();
@@ -113,7 +113,7 @@ public sealed partial class Link {
     }
     void ShareSelection(){
         var ids=SelectedIds(Wire.MaxObjects);
-        if(ids.Length==0){Log("Сначала выделите постройку");return;}
+        if(ids.Length==0){Log("Select a build first");return;}
         foreach(var p in peers)if(p.ready)SendSelection(p,ids);
         CloseNetwork();
     }
@@ -146,14 +146,14 @@ public sealed partial class Link {
             var states=ObjectStateConverter.Convert(ids.Select(id=>world[id].root).ToArray(),center);
             if(states.Length!=ids.Length)return;
             offered=new Clipboard(states,ContraptionOutlineSerialiser.GenerateOutline(pieces,center));
-            Log("Получена постройка · Esc → multiplayer → settings → copy shared build");
+            Log("Build received · Esc → multiplayer → settings → copy shared build");
             if(host)foreach(var other in peers)if(other!=p && other.ready)SendSelection(other,ids);
         }catch(Exception e){Logger.LogWarning(e.Message);}
     }
     void AcceptSelection(){
         if(offered==null)return;
         ClipboardControllerBehaviour.Main.ObjectStateInClipboard=offered;SpawnableOutlineBehaviour.Instance.SetOutline(offered.Outline);offered=null;CloseNetwork();
-        Log("Постройка в буфере обмена");
+        Log("Build copied");
     }
 }
 }
