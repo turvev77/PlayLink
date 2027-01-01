@@ -200,8 +200,8 @@ public sealed partial class Link {
         Choice("refresh",BuildPage);BackRow();
     }
     void Diagnostics(){
-        var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+" ms   "+p.drops+" dropped").ToArray());
-        DialogBoxManager.Dialog("Steam Relay   "+SteamNetworkingUtils.Status+"\n"+count+" bodies\n"+info,
+        var info=string.Join("\n",peers.Select(p=>Wire.Clean(p.name,18)+"   "+p.rtt+" ms   jitter "+p.jitter.ToString("F0")+" ms   ping loss "+(p.probes==0?"—":(100f*(p.probes-p.answers)/p.probes).ToString("F1")+"%")).ToArray());
+        DialogBoxManager.Dialog(fps.ToString("F0")+" FPS   "+count+" bodies\nSteam Relay   "+SteamNetworkingUtils.Status+"\n"+info,
             new DialogButton("copy log path",true,()=>GUIUtility.systemCopyBuffer=System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath,"PPGO.log")),
             new DialogButton("back",true));
     }

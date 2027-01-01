@@ -223,7 +223,16 @@ public sealed partial class Link {
         if(!world.TryGetValue(id,out item)||i>=item.parts.Length || !item.parts[i].phys)return null;
         return item.parts[i].rb;
     }
+    bool wiresDirty;
+    void UpdateConnected(){
+        if(!wiresDirty)return;
+        wiresDirty=false;wiredItems.Clear();
+        foreach(var c in cables.Values)if(c && c.untypedJoint){
+            RememberWired(c.untypedJoint.attachedRigidbody);RememberWired(c.untypedJoint.connectedBody);
+        }
+    }
     void ReceiveCables(BinaryReader r,Peer sender=null){
+        if(sender==null)wiresDirty=true;
         int key=r.ReadInt32();WireBehaviour prior;cables.TryGetValue(key,out prior);
         if(!r.ReadBoolean()){
             LinkDeviceBehaviour link;

@@ -169,9 +169,15 @@ public sealed partial class Link {
     float RefreshInterval(int id,int slot){
         return 3.25f+((id*37+slot*17)&255)*.01f;
     }
+    readonly HashSet<int> urgent=new HashSet<int>();
     void Frames(){SendClockIfChanged();WriteFrames(null);}
     void WriteFrames(Peer target){
         if(++frame==0)++frame;
+        urgent.Clear();
+        foreach(var player in peers){
+            int id,index;
+            if(player.held && Address(player.held,out id,out index))urgent.Add(id);
+        }
         chunks.Clear();float time=Now,interval=TickPeriod(),speed=scene && scene.Paused?0:Mathf.Clamp(Time.timeScale,0,10);int moving=0;
         using(var stream=new MemoryStream())
         using(var w=new BinaryWriter(stream)){
@@ -180,6 +186,10 @@ public sealed partial class Link {
                 if(!item.root)continue;
                 for(int i=0;i<item.parts.Length;i++){
                     var b=item.parts[i];var rb=b.rb;
+                    bool priority=urgent.Contains(item.id);
+                    if(target==null && count>=500 && !priority && b.previousAlive && !b.contact && !b.lastFire && b.resend>time && b.statusDue>time &&
+                        ((frame+item.id+i)&3)!=0 && !b.limb && rb && rb.IsSleeping() && rb.gameObject.activeInHierarchy &&
+                        (rb.position-b.pos).sqrMagnitude<.000001f && Mathf.Abs(rb.rotation-b.angle)<.012f)continue;
                     bool alive=rb && rb.gameObject.activeInHierarchy && Valid(rb.position) && (!b.phys || !b.phys.isDisintegrated);
                     float hp=b.limb?b.limb.Health:0,temp=b.phys?b.phys.Temperature:0,charge=b.phys?b.phys.Charge:0;bool fire=b.phys && b.phys.OnFire;
                     bool motion=alive && !rb.IsSleeping() && (rb.velocity.sqrMagnitude>.00025f || Mathf.Abs(rb.angularVelocity)>.125f);
@@ -190,7 +200,7 @@ public sealed partial class Link {
                     if(target==null){
                         if(still && b.resend>time && !status)continue;
                         if(alive && !still && !b.contact){
-                            if(b.previousAlive && !vital && !status && item.parts.Length==1 && count>120 &&
+                            if(!priority && b.previousAlive && !vital && !status && item.parts.Length==1 && count>120 &&
                                 time-b.lastMotion<.22f && !wiredItems.Contains(item.id) && !InView(rb.position,time))continue;
                             b.lastMotion=time;moving++;
                         }
@@ -234,7 +244,17 @@ public sealed partial class Link {
             }
         }
     }
-    void Flush(MemoryStream stream){chunks.Add(stream.ToArray());}
+    void Flush(MemoryStream stream){
+        int n=(int)stream.Length;
+        if(n>=512){
+            var zip=Wire.Compress(stream.GetBuffer(),n);
+            if(zip.Length+16<n){
+                var block=new byte[zip.Length+3];block[1]=(byte)n;block[2]=(byte)(n>>8);
+                Buffer.BlockCopy(zip,0,block,3,zip.Length);chunks.Add(block);return;
+            }
+        }
+        chunks.Add(stream.ToArray());
+    }
     void CreateReplica(SpawnRecord record){
         Item existing;
         if(world.TryGetValue(record.id,out existing)){
@@ -333,10 +353,10 @@ public sealed partial class Link {
         FinishChatFrame();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
-            float time=playback.Advance(Now);
+            UpdateConnected();float time=playback.Advance(Now);
             foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0 && b.latest.at!=0){
                 RestoreEnergy(b);
-                Predict(b,time);
+                Predict(b,time,item.parts.Length>1 || wiredItems.Contains(item.id));
             }
             RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();
         }else if(host && scene)MoveGrabs();

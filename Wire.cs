@@ -6,7 +6,7 @@ internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remo
 internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=36;
+    internal const byte Version=37;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -173,10 +173,16 @@ internal static class Wire {
     }
     internal sealed class Playback {
         internal float stamp,position,period,delay;
-        float offset,arrival,rendered;
+        float offset,arrival,rendered,variation;
         bool started;
         internal void Reset(){started=false;}
         internal void Accept(float sent,float now,float interval,float jitter,bool dragging=false){
+            if(!started || now-arrival>.6f || sent<=stamp)variation=0;
+            else{
+                float sample=Math.Min(.14f,Math.Abs((now-arrival)-(sent-stamp)));
+                variation+=(sample>variation?.3f:.04f)*(sample-variation);
+            }
+            jitter=Math.Max(jitter,variation*1200);
             float target=dragging?Math.Min(.11f,interval*.2f+Math.Min(.055f,jitter*.0004f)):
                 Math.Min(.21f,interval*.72f+Math.Min(.065f,jitter*.0007f));
             if(!started || now-arrival>.6f || sent-stamp>.6f || sent<stamp){

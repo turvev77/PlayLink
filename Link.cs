@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.0")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.1")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -21,6 +21,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public float modWindow;public int modCount;
         public readonly List<IUndoableAction> undo=new List<IUndoableAction>();public float previewDue,nextShare;public List<int> share;public int shareTotal;
         public Vector2 viewCenter,viewHalf;
+        public int probes,answers;public float pendingPing=-1;
         public float viewExpires,meanPing,jitter,warningUntil;
         public ulong id;public uint sceneRevision,clearFrame;public int clearFlight;
         public string name;
@@ -252,7 +253,10 @@ public sealed partial class Link : BaseUnityPlugin {
         foreach(var p in peers)if(p.ready)Send(p,op,payload,fast);
     }
     float sendLoad=1f;
+    float fpsStart,fps;
+    int fpsFrames;
     void Update(){
+        fpsFrames++;if(Now-fpsStart>=.75f){fps=fpsFrames/(Now-fpsStart);fpsFrames=0;fpsStart=Now;}
         try{
             if(quitting || !multiplayerEnabled)return;
             BindContinuous();
@@ -328,13 +332,16 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.0 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.1 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(scene && (host || (Guest && peers[0].ready)))PublishPreview();
             
-            if(Now>=heartbeat){heartbeat=Now+1;All(Op.Ping,w=>w.Write(Now),true);if(host)Heartbeat();else All(Op.Heart);}
+            if(Now>=heartbeat){heartbeat=Now+1;foreach(var remote in peers)if(remote.ready){
+                if(remote.pendingPing>=0)remote.probes++;
+                remote.pendingPing=Now;Send(remote,Op.Ping,w=>w.Write(remote.pendingPing),true);
+            }if(host)Heartbeat();else All(Op.Heart);}
             if(Now>=cursorTick && peers.Count!=0){
                 cursorTick=Now+(drag?.016f:.032f); ++cursorSeq;
                 Vector2 v=Global.main.MousePosition;
@@ -441,7 +448,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 }
                 return;
             case Op.Ping:float t=r.ReadSingle();Send(p,Op.Pong,w=>w.Write(t),true);return;
-            case Op.Pong:SamplePing(p,Now-r.ReadSingle());return;
+            case Op.Pong:float stamp=r.ReadSingle();if(stamp>=0 && stamp==p.pendingPing){p.pendingPing=-1;p.answers++;p.probes++;SamplePing(p,Now-stamp);}return;
             case Op.Handoff:Handoff(p,r);return;
             case Op.ModEvent:ReadModMessage(p,r);return;
             case Op.Preview:ReadPreview(p,r);return;

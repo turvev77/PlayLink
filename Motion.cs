@@ -90,7 +90,7 @@ public sealed partial class Link {
         if(playback.position>last.at && playback.position-last.at<.5f){
             // Preserve the last displayed position if a late packet replaces extrapolation.
             Vector2 point;float angle;
-            Evaluate(b,playback.position,out point,out angle);
+            Evaluate(b,b.joints!=null && b.joints.Length>0?Mathf.Min(playback.position,next.at):playback.position,out point,out angle);
             var tr=b.rb.transform;
             path.correction=Vector2.ClampMagnitude((Vector2)tr.position-point,1.5f);
             path.rotation=Mathf.Clamp(Mathf.DeltaAngle(angle,tr.eulerAngles.z),-45,45);
@@ -138,7 +138,8 @@ public sealed partial class Link {
         }
         point=a.point;angle=a.angle;
     }
-    void Predict(Part b,float time){
+    void Predict(Part b,float time,bool connected){
+        if(connected)time=Mathf.Min(time,b.latest.at);
         var path=b.trail;
         if(path==null){
             var tr=b.rb.transform;

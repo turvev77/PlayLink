@@ -45,7 +45,12 @@ public sealed partial class Link {
         }
         playbackScale=scale;
         playback.Accept(sent,Now,period,peers[0].jitter,drag && scene && !scene.Paused);
-        foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf)))Pose(n,part);
+        foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf))){
+            if(buf.Length<1)throw new InvalidDataException();
+            if(buf[0]!=0){Pose(n,part);continue;}
+            part.ReadByte();var plain=Wire.Expand(part,part.ReadUInt16());
+            using(var decoded=new BinaryReader(new MemoryStream(plain)))Pose(n,decoded);
+        }
         lastApplied=n;pendingFrames.Remove(n);repair.Remove(n);
         foreach(var k in pendingFrames.Keys.Where(x=>!Wire.Newer(n,x)).ToArray())DiscardFrame(k);
     }
