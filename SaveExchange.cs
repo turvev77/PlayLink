@@ -109,7 +109,7 @@ public sealed partial class Link {
         if(inbox!=null){Receipt(p,key,false);return;}
         Peer origin=null;if(!host && address!=0)otherPlayers.TryGetValue(address,out origin);
         inboxFrom=origin!=null?origin.name:(!host && address!=0?"player":p.name);
-        inbox=file;Receipt(p,key,true);Log("Build from "+inboxFrom+" · multiplayer → settings");
+        inbox=file;Receipt(p,key,true);Log("Build from "+inboxFrom+" · multiplayer → Ctrl+I");
         if(open)BuildPage();
     }
     static string LocalSaveName(string title){

@@ -170,9 +170,7 @@ public sealed partial class Link {
             if(p.admin)Choice("moderate",()=>Go(14));
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
-        SeparateRoster();
-        if(!host)Choice("disconnect",()=>{Stop();CloseNetwork();});
-        Choice("settings",()=>Go(9));
+        if(!host){SeparateRoster();Choice("disconnect",()=>{Stop();CloseNetwork();});}
         BackRow();
     }
     void RoomsList(){
@@ -223,6 +221,8 @@ public sealed partial class Link {
         if(!open)return;
         if(inPause && !Global.main.GetPausedMenu()){CloseNetwork();return;}
         if(Input.GetKeyDown(KeyCode.Escape) && !DialogBox.IsAnyDialogboxOpen){Back();return;}
+        if(Active && tab==0 && !loadingScene && !pendingMap && request==null && !DialogBox.IsAnyDialogboxOpen &&
+            (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) && Input.GetKeyDown(KeyCode.I)){Go(9);return;}
         if(tab==5 && !Active && request==null && !DialogBox.IsAnyDialogboxOpen)ScrollRooms();
         if(Now>=nextMenuCheck){
             nextMenuCheck=Now+.2f;
