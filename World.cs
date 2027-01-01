@@ -108,7 +108,7 @@ public sealed partial class Link {
         }
     }
     void ClearWorld(){
-        sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
+        pendingMachines.Clear();auditOrder.Clear();chunks.Clear();sketches.Clear();offered=null;foreach(var player in peers){player.undo.Clear();player.share=null;}
         if(!host && scene && SelectionController.Main!=null && world.Count>0)SelectionController.Main.ClearSelection();
         foreach(var item in world.Values.ToArray())Forget(item);
         ClearFlights();ClearStreams();ClearSeismic();
@@ -237,11 +237,12 @@ public sealed partial class Link {
                 if(target!=null)Send(target,Op.Frame,payload);
                 else All(Op.Frame,payload,true);
             }
-            if(target!=null)return;
+            if(target!=null){chunks.Clear();return;}
             for(int group=0;group<Wire.Groups(chunks.Count);group++){
                 var extra=Wire.Parity(Wire.Stripe(chunks,group));
                 All(Op.Frame,x=>{x.Write(frame);x.Write((ushort)(chunks.Count+group));x.Write((ushort)chunks.Count);x.Write(time);x.Write(interval);x.Write(speed);x.Write(extra);},true);
             }
+            chunks.Clear();
         }
     }
     void Flush(MemoryStream stream){
@@ -350,7 +351,7 @@ public sealed partial class Link {
         }
     }
     void LateUpdate(){
-        FinishChatFrame();WeatherTick();
+        FinishChatFrame();WeatherTick();if(pendingMachines.Count>0)StartMachines();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
             UpdateConnected();float time=playback.Advance(Now);

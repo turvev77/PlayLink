@@ -9,20 +9,18 @@ using Steamworks.Data;
 using TMPro;
 namespace PPGO {
 public sealed partial class Link {
-    string roomTitle="",description="",query="",password="";
-    int seats=Capacity,accessFilter,minVacancies=1;
+    string roomTitle="";
+    int seats=Capacity;
     bool entering;
     Lobby selectedRoom;
     byte[] roomKey;
     void LoadOptions(){
         roomTitle=PlayerPrefs.GetString("PPGO.Title","");
-        description=PlayerPrefs.GetString("PPGO.Description","");
         seats=Mathf.Clamp(PlayerPrefs.GetInt("PPGO.Seats",Capacity),2,Capacity);
         discoverable=PlayerPrefs.GetInt("PPGO.Public",0)==1;
     }
     void StoreOptions(){
         PlayerPrefs.SetString("PPGO.Title",roomTitle);
-        PlayerPrefs.SetString("PPGO.Description",description);
         PlayerPrefs.SetInt("PPGO.Seats",seats);
         PlayerPrefs.SetInt("PPGO.Public",discoverable?1:0);
         PlayerPrefs.Save();
@@ -37,11 +35,9 @@ public sealed partial class Link {
         box.EnteredText=initial;
     }
     void HostPage(){
-        Choice("name: "+(roomTitle.Length==0?"automatic":roomTitle),()=>Prompt("room name",roomTitle,36,false,x=>{roomTitle=x;BuildPage();}));
-        Choice("description: "+(description.Length==0?"none":description),()=>Prompt("description",description,96,false,x=>{description=x;BuildPage();}));
+        Choice("name: "+roomTitle,()=>Prompt("room name",roomTitle,36,false,x=>{roomTitle=x;BuildPage();}));
         Choice("players: "+seats,()=>{seats=seats==Capacity?2:seats+1;BuildPage();});
         Choice(discoverable?"public":"friends only",()=>{discoverable=!discoverable;BuildPage();});
-        Choice("password: "+(password.Length==0?"off":"on"),()=>Prompt("room password · empty to remove","",48,true,x=>{password=x;BuildPage();}));
         SeparateRoster();Choice("create game",()=>{StoreOptions();StartRoom(discoverable);});BackRow();
     }
     static string Label(Lobby l){
@@ -50,24 +46,20 @@ public sealed partial class Link {
     }
     static int Limit(Lobby l){int n;return int.TryParse(l.GetData("seats"),out n)?Mathf.Clamp(n,2,Capacity):Capacity;}
     static bool Locked(Lobby l){return l.GetData("locked")=="1";}
-    bool FitsRoom(Lobby l){
-        if(Limit(l)-l.MemberCount<minVacancies || (accessFilter==1 && Locked(l)) || (accessFilter==2 && !Locked(l)))return false;
-        return (Label(l)+" "+l.GetData("title")+" "+l.Owner.Name+" "+l.GetData("about")).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0;
+    const int VisibleRooms=7;
+    void ScrollRooms(){
+        float wheel=Input.mouseScrollDelta.y;
+        int direction=wheel<0 || Input.GetKeyDown(KeyCode.DownArrow)?1:
+            wheel>0 || Input.GetKeyDown(KeyCode.UpArrow)?-1:0;
+        int offset=Mathf.Clamp(listPage+direction,0,Math.Max(0,servers.Length-VisibleRooms));
+        if(offset!=listPage){listPage=offset;BuildPage();}
     }
     void ServerPage(){
-        Choice("search: "+(query.Length==0?"all":query),()=>Prompt("name, host, map or description",query,40,false,x=>{query=x;Go(5);}));
-        Choice(new[]{"all rooms","no password","password required"}[accessFilter],()=>{accessFilter=(accessFilter+1)%3;Go(5);});
-        Choice("free slots: "+minVacancies+"+",()=>{minVacancies=minVacancies>=7?1:minVacancies+1;Go(5);});
-        if(browsing!=null){Choice("searching…",null);BackRow();return;}
-        var matches=servers.Where(FitsRoom).OrderByDescending(l=>l.MemberCount).ToArray();
-        foreach(var lobby in matches.Skip(listPage*4).Take(4)){
+        foreach(var lobby in servers.Skip(listPage).Take(VisibleRooms)){
             var pick=lobby;
             Choice((Locked(pick)?"* ":"")+Label(pick)+" · "+pick.MemberCount+"/"+Limit(pick),()=>{selectedRoom=pick;tab=13;BuildPage();});
         }
-        if(matches.Length==0)Choice("no games found",null);
-        if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
-        if((listPage+1)*4<matches.Length)Choice("next",()=>{listPage++;BuildPage();});
-        Choice("refresh",Browse);BackRow();
+        Choice("refresh",Browse);
     }
     void RoomInfo(){
         var l=selectedRoom;
@@ -90,7 +82,7 @@ public sealed partial class Link {
         else{Add(l.Owner);JoinMap(FindMap(l.GetData("map")));}
     }
     void BeginJoin(Lobby l){
-        password="";roomKey=null;
+        roomKey=null;
         if(!Locked(l)){ContinueJoin(l);return;}
         if(DialogBox.IsAnyDialogboxOpen){LeaveRoom();return;}
         entering=true;
@@ -121,3 +113,4 @@ public sealed partial class Link {
     }
 }
 }
+

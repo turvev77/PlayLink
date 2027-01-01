@@ -62,7 +62,8 @@ public sealed partial class Link {
             stream.Position=0;
             while(stream.Position<size){
                 var op=(Op)reader.ReadByte();int length=reader.ReadUInt16();
-                using(var part=new BinaryReader(new MemoryStream(reader.ReadBytes(length))))Replica(op,part);
+                using(var part=new BinaryReader(new MemoryStream(data,(int)stream.Position,length,false)))Replica(op,part);
+                stream.Position+=length;
             }
         }
         p.needsSnapshot=false;completeScene=true;

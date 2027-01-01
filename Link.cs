@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.8.0")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.9.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -27,7 +27,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public string name;
         public bool admin;public long nonce,login,key,challenge,lastHole;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
-        public int repairAttempts;public float nextObjects,nextRepair;public bool objectList;
+        public float nextPatch;public int repairAttempts;public float nextObjects,nextRepair;public bool objectList;
         public Build build,upload;
         public readonly MemoryStream batch=new MemoryStream();public float nextBuild,loadingUntil;
         public readonly Queue<byte[]> backlog=new Queue<byte[]>();
@@ -54,6 +54,7 @@ public sealed partial class Link : BaseUnityPlugin {
     static long Token(){return BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;}
     string Match { get {return GameInfo.Version+"@"+MapKey(LoadedMap);} }
     void Awake(){
+        autoMinutes=Mathf.Clamp(PlayerPrefs.GetInt("PPGO.Autosave",5),0,10);
         self=this;
         hooks=new Harmony("ppgo.ppg.coop");
         try {
@@ -61,6 +62,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Patch(typeof(CatalogBehaviour),"Spawn","OnBlueprint",new[]{typeof(Contraption),typeof(bool)});
             SteamFriends.OnGameLobbyJoinRequested+=JoinRequested;
             SteamFriends.OnGameRichPresenceJoinRequested+=RichJoin;
+            Patch(typeof(TankBarrelBehaviour),"Update","TankInput",Type.EmptyTypes);
             Patch(typeof(Global),"TogglePaused","PauseInput",Type.EmptyTypes);
             Patch(typeof(Global),"ToggleSlowmotion","SlowInput",Type.EmptyTypes);
             Patch(typeof(SteamworksInitialiser),"OnDestroy","SteamDestroy",Type.EmptyTypes);
@@ -81,6 +83,9 @@ public sealed partial class Link : BaseUnityPlugin {
     }
     void Patch(Type t,string method,string prefix,Type[] args){
         hooks.Patch(AccessTools.Method(t,method,args),new HarmonyMethod(typeof(Link),prefix));
+    }
+    static bool TankInput(TankBarrelBehaviour __instance,DrivableBehaviour ___Drivable){
+        return !self || !self.Active || ___Drivable;
     }
     static bool LocalOnly(){return !self || !self.Guest;}
     static bool OnSpawn(SpawnableAsset __0,bool __1){
@@ -151,6 +156,7 @@ public sealed partial class Link : BaseUnityPlugin {
         status=reason; Log(reason);
     }
     void Stop(){
+        nextBackup=0;
         pendingMap=null;loading=null;mapChoice=null;
         if(request!=null)CancelRequest("Подключение отменено");
         foreach(var p in peers.ToArray())Remove(p,"Сеанс завершён");
@@ -235,6 +241,7 @@ public sealed partial class Link : BaseUnityPlugin {
     void Drain(Peer p){
         if(p.backlog.Count==0 || Now<p.retryAt)return;
         if(p.congested || Now-p.queueStart>10){
+            if(Guest && RetryPeer(p))return;
             Remove(p,"Очередь Steam переполнена. Подключитесь повторно.",false);return;
         }
         for(int i=0;i<24 && p.backlog.Count>0;i++){
@@ -334,9 +341,10 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.8.0 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.9.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
+            BackupTick();
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(scene && (host || (Guest && peers[0].ready)))PublishPreview();
             
@@ -424,6 +432,8 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Snapshot:if(!host)ReadSnapshot(p,r);return;
             case Op.SaveReceipt:FinishParcel(p,r.ReadInt64(),r.ReadBoolean());return;
             case Op.SavePart:ReadSave(p,r);return;
+            case Op.Audit:if(!host && completeScene && incoming==null && p.snapshot==null)CheckBatch(p,r);return;
+            case Op.Repair:if(host)PatchItems(p,r);return;
             case Op.Admin:AdminPacket(p,r);return;
             case Op.RoomState:if(!host)ReadRights(r);return;
             case Op.Permissions:

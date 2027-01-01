@@ -25,7 +25,48 @@ public sealed partial class Link {
         foreach(var pair in cables)if(pair.Value && pair.Value.untypedJoint)yield return pair.Key;
         foreach(var pair in links)if(pair.Value && pair.Value.Other)yield return pair.Key;
     }
+    readonly Queue<int> auditOrder=new Queue<int>();
+    static uint Fingerprint(Item item){
+        unchecked{
+            uint h=2166136261;
+            foreach(char c in item.asset)h=(h^c)*16777619;
+            return (h^(uint)item.parts.Length)*16777619;
+        }
+    }
+    void AuditBatch(){
+        if(world.Count==0)return;
+        if(auditOrder.Count==0)foreach(int id in world.Keys)auditOrder.Enqueue(id);
+        var items=new List<Item>(96);
+        while(auditOrder.Count!=0 && items.Count<96){
+            Item x;if(world.TryGetValue(auditOrder.Dequeue(),out x) && x.root)items.Add(x);
+        }
+        if(items.Count==0)return;
+        All(Op.Audit,w=>{w.Write((byte)items.Count);foreach(var x in items){w.Write(x.id);w.Write(Fingerprint(x));}},true);
+    }
+    void CheckBatch(Peer peer,BinaryReader r){
+        int n=r.ReadByte();if(n>96 || Now<peer.nextPatch)return;
+        List<int> bad=null;
+        for(int i=0;i<n;i++){
+            int id=r.ReadInt32();uint check=r.ReadUInt32();Item x;
+            if(!world.TryGetValue(id,out x) || !x.root || Fingerprint(x)!=check){if(bad==null)bad=new List<int>();bad.Add(id);}
+        }
+        if(bad==null)return;
+        peer.nextPatch=Now+2;Send(peer,Op.Repair,w=>{foreach(int id in bad)w.Write(id);});
+    }
+    void PatchItems(Peer peer,BinaryReader r){
+        long n=r.BaseStream.Length-r.BaseStream.Position;
+        if(n<4 || n>384 || n%4!=0 || Now<peer.nextPatch || peer.backlog.Count!=0)return;
+        peer.nextPatch=Now+1.5f;
+        var ids=new HashSet<int>();
+        while(r.BaseStream.Position<r.BaseStream.Length)ids.Add(r.ReadInt32());
+        var missing=ids.Where(id=>world.ContainsKey(id) && world[id].root).Select(id=>world[id]).ToArray();
+        Bulk(()=>{
+            foreach(int id in ids)Send(peer,Op.Remove,w=>w.Write(id));
+            RestoreItems(peer,missing);
+        });
+    }
     void Heartbeat(){
+        AuditBatch();
         var ids=LiveWires().ToArray();
         uint check=Wire.IdSummary(ids),objects=Wire.IdSummary(world.Keys);
         foreach(var p in peers)if(p.ready)Send(p,Op.Heart,w=>{
@@ -72,6 +113,9 @@ public sealed partial class Link {
             return;
         }
         foreach(int id in stale)Send(p,Op.Remove,w=>w.Write(id));
+        RestoreItems(p,missing);
+    }
+    void RestoreItems(Peer p,Item[] missing){
         if(missing.Length==0)return;
         foreach(var item in missing){
             Describe(p,item);
@@ -81,13 +125,14 @@ public sealed partial class Link {
             }
         }
         WriteEffects(p,missing);
+        foreach(var item in missing)foreach(var v in item.parameters)v.known=false;
         // Both wire types use key, present, kind, body A, slot, anchor, body B.
         var restored=new HashSet<int>(missing.Select(x=>x.id));
         foreach(var pair in p.sentWires){
             byte[] data=pair.Value;
             if(Wire.Touches(data,restored))Send(p,Op.Cable,w=>w.Write(data));
         }
-        Trace("object repair restored="+missing.Length+" removed="+stale.Length);
+        Trace("object repair restored="+missing.Length);
     }
     void ReadInventory(Peer p,BinaryReader r){
         int offset=r.ReadUInt16();bool last=r.ReadBoolean();

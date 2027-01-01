@@ -16,6 +16,7 @@ public sealed partial class Link {
     Parcel inbox;
     string inboxFrom;
     void SavePage(){
+        if(host)Choice("world backups",()=>Go(15));
         if(host)Choice("change map",()=>{mapPage=0;Go(11);});
         Choice("diagnostics",Diagnostics);
         if(host)Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);

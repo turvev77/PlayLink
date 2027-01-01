@@ -117,7 +117,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab==13){tab=5;BuildPage();}else if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
+        if(tab==15)Go(9);else if(tab==13){tab=5;BuildPage();}else if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -152,15 +152,16 @@ public sealed partial class Link {
         if(tab==1){RoomsList();return;}
         if(!Active){
             if(tab==4){RequiredMods();return;}
-            if(conflicts.Count>0)Choice("required mods",()=>Go(4));
+            if(tab==0 && conflicts.Count>0)Choice("required mods",()=>Go(4));
             if(tab==5){ServerPage();return;}
             if(tab==13){RoomInfo();return;}
             if(tab==6){HostPage();return;}
-            Choice("host game",()=>{LoadOptions();password="";Go(6);});
+            Choice("host game",()=>{LoadOptions();Go(6);});
             Choice("join game",()=>Go(1));
             Choice("public games",Browse);BackRow();return;
         }
         if(Guest && peers[0].admin && tab==14){AdminPage();return;}
+        if(host && tab==15){BackupPage();return;}
         if(host && (tab==11 || tab==12)){MapPage();return;}
         if(tab==9){SavePage();return;}
         if(tab==10){ChooseRecipient();return;}
@@ -237,6 +238,7 @@ public sealed partial class Link {
         if(!open)return;
         if(inPause && !Global.main.GetPausedMenu()){CloseNetwork();return;}
         if(Input.GetKeyDown(KeyCode.Escape) && !DialogBox.IsAnyDialogboxOpen){Back();return;}
+        if(tab==5 && !Active && request==null && !DialogBox.IsAnyDialogboxOpen)ScrollRooms();
         if(Now>=nextMenuCheck){
             nextMenuCheck=Now+.2f;
             if(lastMenuState!=MenuState())BuildPage();
@@ -245,3 +247,4 @@ public sealed partial class Link {
     }
 }
 }
+

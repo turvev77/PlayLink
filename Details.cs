@@ -129,7 +129,7 @@ public sealed partial class Link {
                 b.rb.mass=Mathf.Max(.0001f,mass);b.rb.drag=dragValue;b.rb.angularDrag=angular;
                 if(b.machine){
                     bool damaged=(flags&1)!=0;
-                    if(item.fx.created==Time.frameCount)StartCoroutine(AfterMachineStart(b,seq,damaged,mhp));
+                    if(item.fx.created==Time.frameCount)pendingMachines.Add(new MachineState{part=b,seq=seq,frame=Time.frameCount,damaged=damaged,health=mhp});
                     else SetMachine(b,damaged,mhp);
                 }
                 if(b.destruct)b.destruct.broken=(flags&2)!=0;
@@ -152,9 +152,19 @@ public sealed partial class Link {
             if(person){person.Consciousness=consciousness;person.OxygenLevel=oxygen;person.PainLevel=pain;person.ShockLevel=shock;person.BrainDamaged=(state&8)!=0;}
         }
     }
-    System.Collections.IEnumerator AfterMachineStart(Part b,uint seq,bool damaged,float health){
-        yield return null;
-        if(Guest && b.machine && b.detail==seq)SetMachine(b,damaged,health);
+    struct MachineState {
+        public Part part;public uint seq;public int frame;public bool damaged;public float health;
+    }
+    readonly System.Collections.Generic.List<MachineState> pendingMachines=new System.Collections.Generic.List<MachineState>();
+    void StartMachines(){
+        int keep=0;
+        for(int i=0;i<pendingMachines.Count;i++){
+            var entry=pendingMachines[i];
+            if(!entry.part.machine || entry.part.detail!=entry.seq)continue;
+            if(entry.frame==Time.frameCount){pendingMachines[keep++]=entry;continue;}
+            if(Guest)SetMachine(entry.part,entry.damaged,entry.health);
+        }
+        if(keep<pendingMachines.Count)pendingMachines.RemoveRange(keep,pendingMachines.Count-keep);
     }
     static void SetMachine(Part b,bool damaged,float health){
         if(b.machine.Destroyed!=damaged){

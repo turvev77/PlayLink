@@ -132,8 +132,8 @@ public sealed partial class Link {
         }
     }
     bool RetryPeer(Peer p){
-        if(!room.HasValue || host || (!p.ready && p.retries==0) || p.retries>=2 || room.Value.Owner.Id.Value!=p.id)return false;
-        ResetTransport(p);SteamPipe.Close(p.id);
+        if(!room.HasValue || host || (!p.ready && p.retries==0) || p.retries>=4 || room.Value.Owner.Id.Value!=p.id)return false;
+        ResetTransport(p);p.nextHello=Now+Mathf.Min(5f,.5f*(1<<p.retries));SteamPipe.Close(p.id);
         Log("Восстановление соединения…");return true;
     }
     void ResetTransport(Peer p){
