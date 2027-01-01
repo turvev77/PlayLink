@@ -3,10 +3,10 @@ using System.IO;
 using System.Text;
 namespace PPGO {
 internal enum Op : byte { Hello, Welcome, Bye, Heart, Cursor, Chat, Create, Remove, Frame, Action, Spawn, Time, Reset, Sync, Notice, Feedback, Ping, Pong, Detail, Cable, Wounds, Grip, Effect, Blueprint, Burst, Clock, Permissions, Pointers, Device, Extra, Mark, Audio, Clear, Flight, Stream, Holes, Packed, Inventory, Batch, ModMismatch, View, Undo, Preview, Share, ModEvent, Handoff, Pin, Cameras, RoomState, SavePart, SaveReceipt, Snapshot }
-internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse }
+internal enum Act : byte { Grab, Drop, Use, Freeze, Delete, RotateL, RotateR, Inspect, Ignite, Extinguish, Weight, Heat, Repair, Hold, StopUse, Collision }
 internal static class Wire {
     internal const int Channel=3923, MaxPacket=1150, MaxObjects=6144, MaxBodies=8192, MaxBuildBytes=8*1024*1024;
-    internal const byte Version=37;
+    internal const byte Version=38;
     internal static string LobbyVersion {get{return Version.ToString(System.Globalization.CultureInfo.InvariantCulture);}}
     // Adjacent fragments use different recovery groups to tolerate bursts of loss.
     internal static int Groups(int total){return total<3?0:(total+7)/8;}
@@ -74,7 +74,7 @@ internal static class Wire {
     // Guest edits refer to the scene visible when the guest issued them.
     internal static bool SceneCommand(Op op){
         switch(op){
-            case Op.Undo:case Op.Pin:case Op.ModEvent:case Op.Preview:case Op.Share:case Op.Clear:case Op.Spawn:case Op.Blueprint:case Op.Cable:
+            case Op.Device:case Op.Undo:case Op.Pin:case Op.ModEvent:case Op.Preview:case Op.Share:case Op.Clear:case Op.Spawn:case Op.Blueprint:case Op.Cable:
             case Op.Action:case Op.Inventory:case Op.Sync:case Op.Cursor:case Op.Clock:return true;
             default:return false;
         }

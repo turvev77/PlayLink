@@ -44,7 +44,9 @@ public sealed partial class Link {
         typeof(TeslaCoilBehaviour),
         typeof(ThermometerBehaviour),
         typeof(HeartMonitorBehaviour),
-        typeof(CardiopulmonaryBypassMachineBehaviour)};
+        typeof(CardiopulmonaryBypassMachineBehaviour),typeof(MetronomeBehaviour),typeof(CounterBehaviour),
+        typeof(GateBehaviour),typeof(LagboxBehaviour),typeof(TimedGateBehaviour),typeof(SerialisedLayerBehaviour),
+        typeof(LayerSerialisationBehaviour),typeof(FreezeBehaviour)};
     static readonly System.Reflection.FieldInfo properties=AccessTools.Field(typeof(MonoBehaviourPrototype),"storedProperties");
     const string fireKey="PPGO.OnFire";
     static void CaptureFire(MonoBehaviourPrototype __instance,MonoBehaviour __0){
@@ -69,9 +71,16 @@ public sealed partial class Link {
             int k=Array.IndexOf(settingTypes,c.Type);if(k<0 || (emitted&(1UL<<k))!=0)continue;emitted|=1UL<<k;
             var f=(IDictionary)stored.GetValue(c);if(f==null)continue;
             if(k!=0){
-                if(!(f["Activated"] is bool))continue;
-                w.Write((byte)k);w.Write((bool)f["Activated"]);
-                if(k==1)w.Write(Safe(Scalar(f,"Speed",20),10000));
+                w.Write((byte)k);
+                if(c.Type==typeof(SerialisedLayerBehaviour)){
+                    foreach(string name in new[]{"SortingLayerID","SortingOrder"}){
+                        var o=f[name] is OptionalInt?(OptionalInt)f[name]:default(OptionalInt);w.Write(o.Active);w.Write(o.Value);
+                    }
+                }else if(c.Type==typeof(LayerSerialisationBehaviour))w.Write(Field(c,"Layer",9)==10);
+                else{
+                    if(k<=37)w.Write(Field(c,"Activated",false));
+                    WriteOptions(w,c.Type,f);
+                }
                 continue;
             }
             var props=(IDictionary)properties.GetValue(c);
@@ -100,8 +109,16 @@ public sealed partial class Link {
             c.Type=type;c.Enabled=source && source.enabled;
             var f=(IDictionary)stored.GetValue(c);
             if(k!=0){
-                f["Activated"]=r.ReadBoolean();
-                if(k==1)f["Speed"]=Wire.Number(r,10000);
+                if(type==typeof(SerialisedLayerBehaviour)){
+                    foreach(string name in new[]{"SortingLayerID","SortingOrder"}){
+                        bool active=r.ReadBoolean();int value=r.ReadInt32();
+                        if(active && (name=="SortingLayerID"?SortingLayer.IsValid(value):Math.Abs((long)value)<=32767))f[name]=new OptionalInt(value);
+                    }
+                }else if(type==typeof(LayerSerialisationBehaviour))f["Layer"]=r.ReadBoolean()?10:9;
+                else{
+                    if(k<=37)f["Activated"]=r.ReadBoolean();
+                    ReadOptions(r,type,f);
+                }
             }else{
                 var props=(IDictionary)properties.GetValue(c);
                 f["Temperature"]=Wire.Number(r,1e6f);props["Charge"]=Wire.Number(r,1e6f);
@@ -111,6 +128,7 @@ public sealed partial class Link {
                 foreach(string key in physicalFlags)f[key]=r.ReadBoolean();
             }
             if(source && source.GetType()==type)list.Add(c);
+            else if(node && node.GetComponent<PhysicalBehaviour>() && (type==typeof(SerialisedLayerBehaviour) || type==typeof(LayerSerialisationBehaviour) || type==typeof(FreezeBehaviour))){c.Enabled=true;list.Add(c);}
         }
         return list.ToArray();
     }

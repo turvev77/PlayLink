@@ -21,7 +21,7 @@ public sealed partial class Link {
         "LegacyColour","WireMaterialName","currentConnectedAnchor","currentAnchor","currentBreakingForce",
         "currentDistance","targetDistance","localRenderEndpoint","originalRotation","SpringStrength","CanBreak",
         "Channel","Invisible","OtherLocalOffset","LocalOffset","Distance","UseDistance","Collisions","SpringDamping",
-        "Frequency","DampingRatio","MaxDistanceOnly","BreakingForce","WireLength"};
+        "Frequency","DampingRatio","MaxDistanceOnly","BreakingForce","WireLength","currentMaxDistanceOnly"};
     static readonly System.Reflection.FieldInfo stored=AccessTools.Field(typeof(MonoBehaviourPrototype),"storedFields"),
         references=AccessTools.Field(typeof(MonoBehaviourPrototype),"storedReferenceFields");
     static readonly Type referenceType=references.FieldType.GetGenericArguments()[1];

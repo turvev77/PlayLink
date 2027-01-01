@@ -78,6 +78,7 @@ public sealed partial class Link {
             else if(t==typeof(ThermometerBehaviour)){k=37;method="UpdateActivation";}
             else if(t==typeof(HeartMonitorBehaviour)){k=38;method="UpdateActivation";}
             else if(t==typeof(CardiopulmonaryBypassMachineBehaviour)){k=39;method="UpdateActivation";}
+            else if(t==typeof(MetronomeBehaviour)){k=40;method="UpdateActivation";}
             else return null;
             var d=new Device{target=c,kind=k,field=AccessTools.Field(t,k==3?"CurrentIndex":k<3?"chosenIndex":"Activated")};
             if(array!=null)d.variants=AccessTools.Field(t,array);
@@ -107,7 +108,8 @@ public sealed partial class Link {
     }
     void BindDevices(Item item){
         BindStreams(item);
-        item.devices=item.root.GetComponentsInChildren<MonoBehaviour>(true).Select(Device.Bind).Where(d=>d!=null).Take(64).ToArray();
+        var scripts=item.root.GetComponentsInChildren<MonoBehaviour>(true);item.parameters=BindOptions(scripts);
+        item.devices=scripts.Select(Device.Bind).Where(d=>d!=null).Take(64).ToArray();
         item.bomb=item.root.GetComponentInChildren<ExplosiveBehaviour>(true);
         audioOwners[item.root]=item;
         item.minigun=item.root.GetComponentInChildren<MinigunBehaviour>(true);
@@ -160,7 +162,7 @@ public sealed partial class Link {
     }
     void ReceiveDevice(BinaryReader r){
         Item item;if(!world.TryGetValue(r.ReadInt32(),out item))return;
-        int i=r.ReadByte();if(i>=item.devices.Length)return;
+        int i=r.ReadByte();if(i>=128){ReadParameter(item,i-128,r);return;}if(i>=item.devices.Length)return;
         var d=item.devices[i];if(d.kind!=r.ReadByte())return;
         int v=r.ReadInt32();if(d.kind>3 && (uint)v>1)return;
         // Unity Start can randomise a replica after its creation packet.

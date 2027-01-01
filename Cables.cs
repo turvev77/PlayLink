@@ -45,7 +45,8 @@ public sealed partial class Link {
             Patch(typeof(DragTool),name,"LocalOnly",Type.EmptyTypes);
         Patch(typeof(ToolControllerBehaviour),"HandleIndirectInteraction","LocalOnly",Type.EmptyTypes);
         Patch(typeof(SelectionController),"UserDeleteSelection","DeleteSelection",Type.EmptyTypes);
-        foreach(var name in new[]{"ActivateAction","FreezeAction","WeightlessAction","IgniteAction","DeleteAction"})
+        hooks.Patch(HarmonyLib.AccessTools.Method(typeof(SerialisedLayerBehaviour),"SetOrder",new[]{typeof(OptionalInt),typeof(OptionalInt)}),null,new HarmonyLib.HarmonyMethod(typeof(Link),"EditedLayer"));
+        foreach(var name in new[]{"NoCollideAction","ActivateAction","FreezeAction","WeightlessAction","IgniteAction","DeleteAction"})
             Patch(typeof(ContextMenuBehaviour),name,"MenuAction",Type.EmptyTypes);
         foreach(var t in new[]{typeof(DistanceJointWireBehaviour),typeof(SpringCableBehaviour),typeof(FixedJointWireBehaviour)})
             Patch(t,"OnUserDelete","WireDelete",Type.EmptyTypes);
@@ -72,6 +73,7 @@ public sealed partial class Link {
             if(!self.Address(selected.rigidbody,out id,out index))continue;
             Act a;
             switch(__originalMethod.Name){
+                case "NoCollideAction":a=Act.Collision;break;
                 case "ActivateAction":a=Act.Use;break;
                 case "WeightlessAction":a=Act.Weight;break;
                 case "FreezeAction":a=Act.Freeze;break;
@@ -127,6 +129,8 @@ public sealed partial class Link {
             if(wire){
                 w.Write(wire.WireWidth);Color32 c=wire.WireColor;
                 w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);w.Write(wire.Invisible);
+                w.Write(d && d.maxDistanceOnly);
+                w.Write(s?Safe(s.frequency,1e6f):0);w.Write(s?Mathf.Clamp01(s.dampingRatio):0);
             }
             return stream.ToArray();
         }
@@ -288,12 +292,15 @@ public sealed partial class Link {
         if(c.lineRenderer){c.SetThickness(c.WireWidth);c.SetColor(color);}
         var joint=c.untypedJoint;
         joint.enableCollision=collision;joint.anchor=anchor;joint.connectedAnchor=end;
-        if(joint is DistanceJoint2D)((DistanceJoint2D)joint).distance=len;
-        if(joint is SpringJoint2D)((SpringJoint2D)joint).distance=len;
+        bool slack=r.ReadBoolean();float freq=Wire.Number(r,1e6f),damping=Wire.Number(r,1);
+        var distance=joint as DistanceJoint2D;var spring=joint as SpringJoint2D;
+        if(distance){distance.distance=len;distance.maxDistanceOnly=slack;}
+        if(spring){if(c is SpringCableBehaviour)((SpringCableBehaviour)c).SpringStrength=Mathf.Max(0,freq);spring.distance=len;spring.frequency=Mathf.Max(0,freq);spring.dampingRatio=Mathf.Clamp01(damping);}
     }
     WireBehaviour BuildWire(int k,Rigidbody2D a,Rigidbody2D b,Vector2 start,Vector2 end,float length,bool collision){
         var go=a.gameObject;var type=tools[k];
-        var tool=(ToolBehaviour)gameObject.AddComponent(type);
+        var owner=gameObject.activeInHierarchy?gameObject:scene.gameObject;
+        var tool=(ToolBehaviour)owner.AddComponent(type);
         AnchoredJoint2D joint=null;WireBehaviour c=null;
         try{
             building=true;

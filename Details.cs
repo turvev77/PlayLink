@@ -34,7 +34,7 @@ public sealed partial class Link {
                         b.phys && !b.phys.OnFire && (serialDetails+(uint)item.id)%3!=0)continue;
                     var l=b.limb;var p=b.phys;var machine=b.machine;
                     int start=(int)ms.Position;
-                    w.Write(item.id);w.Write((byte)i);Scale(w,item.root.transform);Scale(w,b.rb.transform);
+                    w.Write(item.id);w.Write((byte)i);Scale(w,item.root.transform);Scale(w,b.rb.transform);WriteLayer(w,p);
                     w.Write(Safe(b.rb.gravityScale,1000));Unit(w,p?p.BurnProgress:0);Unit(w,p?p.BurnIntensity:0);
                     w.Write(Safe(b.rb.mass,1000000));w.Write(Safe(b.rb.drag,1000000));w.Write(Safe(b.rb.angularDrag,1000000));
                     w.Write(Safe(p?p.Wetness:0,10000));w.Write(Safe(p?p.BuoyancyModifier:0,10000));
@@ -112,13 +112,14 @@ public sealed partial class Link {
         uint seq=r.ReadUInt32();
         while(r.BaseStream.Position<r.BaseStream.Length){
             int id=r.ReadInt32(),i=r.ReadByte();var root=ReadPos(r);var scale=ReadPos(r);
+            int layer=r.ReadInt32(),order=r.ReadInt16(),collision=r.ReadByte();
             float gravity=Wire.Number(r,1000),burn=r.ReadByte()/255f,intensity=r.ReadByte()/255f;
             float mass=Wire.Number(r,1000000),dragValue=Wire.Number(r,1000000),angular=Wire.Number(r,1000000),wet=Wire.Number(r),buoy=Wire.Number(r);
             int attr=r.ReadByte();float mhp=Wire.Number(r,1000000);
             int flags=r.ReadByte();Item item;Part b=null;
             if(world.TryGetValue(id,out item) && item.root && i<item.parts.Length && item.parts[i].rb && Wire.Newer(item.parts[i].detail,seq)){
                 b=item.parts[i];b.detail=seq;Resize(item.root.transform,root);Resize(b.rb.transform,scale);
-                b.rb.gravityScale=gravity;
+                b.rb.gravityScale=gravity;ReadLayer(b.phys,layer,order,collision,false);
                 if(b.phys){
                     b.phys.BurnProgress=burn;b.phys.BurnIntensity=intensity;b.phys.Wetness=wet;b.phys.BuoyancyModifier=buoy;
                     b.phys.IsWeightless=(attr&1)!=0;b.phys.SimulateTemperature=(attr&2)!=0;

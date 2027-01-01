@@ -43,7 +43,7 @@ public sealed partial class Link {
         public GameObject root;
         public string asset;
         public Part[] parts;public Effects fx;
-        public Device[] devices;
+        public Parameter[] parameters;public Device[] devices;
         public ExplosiveBehaviour bomb;
         public UnityEngine.Events.UnityAction blast;
         public FirearmBehaviour[] guns;
@@ -162,7 +162,7 @@ public sealed partial class Link {
         PublishCables();
         WriteFrames(p);
         WriteDetails(p);
-        WriteEffects(p,world.Values);
+        WriteEffects(p,world.Values);PollOptions(p);
     }
     readonly List<byte[]> chunks=new List<byte[]>();
     // Apply all chunks of a simulation tick before drawing the next pose.
@@ -412,7 +412,7 @@ public sealed partial class Link {
         if(a==Act.Drop){Release(p);return;}
         int requested=r.BaseStream.Position<r.BaseStream.Length?r.ReadInt32():0;
         float value=requested!=0?Wire.Number(r,1000000):0;
-        if(!p.edit || a>Act.Hold)return;
+        if(!p.edit || a>Act.Collision)return;
         Part picked=null;Item target=null;
         if(requested!=0){
             int part=r.ReadByte();if(!world.TryGetValue(requested,out target) || part>=target.parts.Length)return;
@@ -445,6 +445,11 @@ public sealed partial class Link {
             case Act.Grab:Release(p);if(!Movable(body) || body.GetComponentInChildren<Undraggable>())return;p.origin=pos;p.pointer=pos;p.lastPointer=Now;p.held=body;p.nextRelease=Now+0.15f;
                 BeginGrab(p,pos);
                 break;
+            case Act.Collision:
+                int layer=body.gameObject.layer;if(layer!=9 && layer!=10)return;
+                Utils.SetLayer(body.gameObject,layer==9?10:9,true);
+                Utils.GetOrAddComponent<LayerSerialisationBehaviour>(body.gameObject).Layer=body.gameObject.layer;
+                picked.detailDue=0;break;
             case Act.Ignite:picked.phys.Ignite(false);break;
             case Act.Extinguish:picked.phys.Extinguish();break;
             case Act.Weight:if(picked.phys.IsWeightless)picked.phys.MakeWeightful();else picked.phys.MakeWeightless();break;

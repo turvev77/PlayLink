@@ -90,7 +90,7 @@ public sealed partial class Link {
                 if(e.other!=Guid.Empty && !ids.TryGetValue(e.other,out target)){Log("Не найдена деталь соединения");return;}
                 target=e.other==Guid.Empty?new Endpoint{index=-1,path=""}:ids[e.other];
                 w.Write(e.kind);w.Write(e.from.index);w.Write(e.from.path);w.Write(target.index);w.Write(target.path);
-                WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);w.Write(e.color.r);w.Write(e.color.g);w.Write(e.color.b);w.Write(e.color.a);w.Write(e.hidden);
+                WritePos(w,e.a);WritePos(w,e.b);WritePos(w,e.visual);w.Write(e.length);w.Write(e.width);w.Write(e.color.r);w.Write(e.color.g);w.Write(e.color.b);w.Write(e.color.a);w.Write(e.hidden);w.Write(e.strength);w.Write(e.slack);
             }
             if(stream.Length>Wire.MaxBuildBytes){Log("Описание постройки больше 8 МиБ");return;}
             if(stream.Length>peers[0].maxBytes){Log("Превышен лимит сохранения комнаты");return;}
@@ -133,7 +133,7 @@ public sealed partial class Link {
         return null;
     }
     class Endpoint {public int index;public string path;}
-    class Edge {public int kind;public Endpoint from,to;public Guid other;public Vector2 a,b,visual;public float length,width;public Color32 color;public bool hidden;}
+    class Edge {public int kind;public Endpoint from,to;public Guid other;public Vector2 a,b,visual;public float length,width;public Color32 color;public bool hidden;public float strength;public byte slack;}
     static T Field<T>(MonoBehaviourPrototype c,string name,T fallback){
         var fields=(System.Collections.IDictionary)HarmonyLib.AccessTools.Field(typeof(MonoBehaviourPrototype),"storedFields").GetValue(c);
         return fields!=null && fields[name] is T?(T)fields[name]:fallback;
@@ -151,7 +151,7 @@ public sealed partial class Link {
             if(c.Type==typeof(UseWireBehaviour))k=(Field(c,"CanBreak",false)?12:9)+Field(c,"Channel",(ushort)0);
             if(c.Type==typeof(SpringCableBehaviour))k=Field(c,"WireMaterialName","")=="DestructibleSpringCable"?15:Field(c,"SpringStrength",2f)>2?8:7;
             if(k<0)continue;
-            edges.Add(new Edge{color=Field(c,"WireColor",Color.white),hidden=Field(c,"Invisible",false),from=point,other=id,kind=k,a=Field(c,k>=22?"LocalOffset":"currentAnchor",Vector2.zero),
+            edges.Add(new Edge{strength=Field(c,"SpringStrength",-1f),slack=(byte)(Field(c,"currentMaxDistanceOnly",false)?1:Field(c,"currentMaxDistanceOnly",true)?2:0),color=Field(c,"WireColor",Color.white),hidden=Field(c,"Invisible",false),from=point,other=id,kind=k,a=Field(c,k>=22?"LocalOffset":"currentAnchor",Vector2.zero),
                 b=Field(c,k>=22?"OtherLocalOffset":"currentConnectedAnchor",Vector2.zero),
                 visual=Field(c,"localRenderEndpoint",Vector2.zero),length=Field(c,"currentDistance",Field(c,"targetDistance",0f)),width=Field(c,"WireWidth",0f)});
         }
@@ -210,7 +210,7 @@ public sealed partial class Link {
             for(int i=0;i<edges;i++){
                 var e=new Edge{kind=input.ReadInt32(),from=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},
                     to=new Endpoint{index=input.ReadInt32(),path=Wire.Str(input,512)},a=ReadPos(input),b=ReadPos(input),visual=ReadPos(input),
-                    length=Wire.Number(input,20000),width=Wire.Number(input,100),color=new Color32(input.ReadByte(),input.ReadByte(),input.ReadByte(),input.ReadByte()),hidden=input.ReadBoolean()};
+                    length=Wire.Number(input,20000),width=Wire.Number(input,100),color=new Color32(input.ReadByte(),input.ReadByte(),input.ReadByte(),input.ReadByte()),hidden=input.ReadBoolean(),strength=Wire.Number(input,10000),slack=input.ReadByte()};
                 if((uint)e.kind>=24 || (uint)e.from.index>=plan.total || e.to.index< -1 || e.to.index>=plan.total)return;
                 plan.edges.Add(e);
             }
@@ -266,6 +266,10 @@ public sealed partial class Link {
                 else{
                     if(edge.width>0)wire.WireWidth=edge.width;
                     wire.WireColor=edge.color;wire.Invisible=edge.hidden;
+                    var spring=wire as SpringCableBehaviour;
+                    if(spring && edge.strength>=0)spring.SpringStrength=edge.strength;
+                    var distance=wire.untypedJoint as DistanceJoint2D;
+                    if(distance && edge.slack<2)distance.maxDistanceOnly=edge.slack==1;
                 }
             }
         }

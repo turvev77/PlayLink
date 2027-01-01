@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.1")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.2")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -332,12 +332,13 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.1 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.2 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
             if(scene && (host || (Guest && peers[0].ready)))PublishPreview();
             
+            if(scene && (host || completeScene))PollOptions(null);
             if(Now>=heartbeat){heartbeat=Now+1;foreach(var remote in peers)if(remote.ready){
                 if(remote.pendingPing>=0)remote.probes++;
                 remote.pendingPing=Now;Send(remote,Op.Ping,w=>w.Write(remote.pendingPing),true);
@@ -492,6 +493,7 @@ public sealed partial class Link : BaseUnityPlugin {
             if(op==Op.Undo){PersonalUndo(p);return;}
             if(op==Op.Clear){RequestClear(p);return;}
             if(op==Op.Cable){if(p.edit)ReceiveCables(r,p);return;}
+            if(op==Op.Device){if(p.edit)GuestOption(r);return;}
             if(op==Op.Spawn){
                 string asset=Wire.Str(r,160);bool flip=r.ReadBoolean();Vector2 pos=ReadPos(r);
                 string reply=!p.spawn?"Хост запретил создание":!HasSpace(p,1)?"Лимит предметов игрока":Now<p.nextSpawn?"Слишком частый спавн":world.Count>=Wire.MaxObjects?"Лимит объектов "+Wire.MaxObjects:!Allowed(asset)?"Нет предмета в каталоге хоста":!Spawn(asset,pos,flip)?"Недостаточно места для физических тел":null;
