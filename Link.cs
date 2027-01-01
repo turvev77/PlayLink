@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.9.6")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.9.7")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;

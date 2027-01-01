@@ -60,6 +60,7 @@ public sealed partial class Link {
             Choice((Locked(pick)?"* ":"")+Label(pick)+" · "+pick.MemberCount+"/"+Limit(pick),()=>{selectedRoom=pick;tab=13;BuildPage();});
         }
         Choice("refresh",Browse);
+        BackRow();
     }
     void RoomInfo(){
         var l=selectedRoom;
