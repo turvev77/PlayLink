@@ -64,13 +64,13 @@ public sealed partial class Link {
         roster[p]=row.GetComponent<TextMeshProUGUI>();UpdatePlayer(p,roster[p]);
     }
     void UpdatePlayer(Peer p,TextMeshProUGUI text){
-        text.text=ColoredName(p.name,p.tint,Guest && peers[0]==p?"host · "+p.rtt+" ms":p.ready?p.rtt+" ms":"…");
+        text.text=ColoredName(p.name,p.tint,Guest && peers[0]==p?"host · "+p.rtt+" ms":p.admin?"admin":p.ready?p.rtt+" ms":"…");
         var icon=text.GetComponentInChildren<RawImage>();if(icon)icon.color=palette[p.tint%palette.Length];
     }
     void OwnRow(){
         var row=Choice("you",()=>{myColor=(byte)((myColor+1)%palette.Length);BuildPage();});
         TintRow(row,myColor);
-        row.GetComponent<TextMeshProUGUI>().text=ColoredName(SteamClient.Name,myColor,host?"host":"you");
+        row.GetComponent<TextMeshProUGUI>().text=ColoredName(SteamClient.Name,myColor,host?"host":Guest && peers[0].admin?"admin":"you");
     }
     RectTransform rosterGap,backGap;
     void BackRow(){
@@ -117,7 +117,7 @@ public sealed partial class Link {
         backFrame=Time.frameCount;
         if(request!=null){CancelRequest("Cancelled");ShowNetwork();return;}
         if(pendingMap && !loadingScene){Stop();ShowNetwork();return;}
-        if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
+        if(tab==13){tab=5;BuildPage();}else if(tab==11)Go(9);else if(tab==12)Go(11);else if(tab==10)Go(9);else if(tab!=0)Go(0);else CloseNetwork();
     }
     bool loadingScene {get{return startingScene || loading!=null;}}
     static bool ResumeInput(){
@@ -127,11 +127,12 @@ public sealed partial class Link {
         self.Back();return false;
     }
     string MenuState(){
-        return (request!=null)+"|"+Active+"|"+status+"|"+otherPlayers.Count+"|"+peers.Count+"|"+string.Join(",",peers.Select(x=>x.id.ToString()+x.ready).ToArray());
+        return (request!=null)+"|"+Active+"|"+status+"|"+otherPlayers.Count+"|"+peers.Count+"|"+string.Join(",",peers.Select(x=>x.id.ToString()+x.ready+x.admin).ToArray());
     }
     void BuildPage(){
         if(!network || !open)return;
         ResetRows();lastMenuState=MenuState();
+        if(entering){Choice("password required",null);return;}
         if(request!=null){
             Choice(creating?"creating game…":"joining game…",null);
             Choice("cancel",Back);return;
@@ -153,11 +154,13 @@ public sealed partial class Link {
             if(tab==4){RequiredMods();return;}
             if(conflicts.Count>0)Choice("required mods",()=>Go(4));
             if(tab==5){ServerPage();return;}
-            if(tab==6){Choice("public",()=>StartRoom(true));Choice("friends only",()=>StartRoom(false));BackRow();return;}
-            Choice("host game",()=>Go(6));
+            if(tab==13){RoomInfo();return;}
+            if(tab==6){HostPage();return;}
+            Choice("host game",()=>{LoadOptions();password="";Go(6);});
             Choice("join game",()=>Go(1));
             Choice("public games",Browse);BackRow();return;
         }
+        if(Guest && peers[0].admin && tab==14){AdminPage();return;}
         if(host && (tab==11 || tab==12)){MapPage();return;}
         if(tab==9){SavePage();return;}
         if(tab==10){ChooseRecipient();return;}
@@ -178,6 +181,7 @@ public sealed partial class Link {
             var p=peers[0];
             PlayerRow(p,null);OwnRow();
             foreach(var q in otherPlayers.Values.Where(x=>Now-x.lastPointer<2).Take(6))PlayerRow(q,null);
+            if(p.admin)Choice("moderate",()=>Go(14));
             Choice("resync",()=>{if(p.ready && Now>=p.nextSync){p.nextSync=Now+3;Send(p,Op.Sync);}});
         }
         SeparateRoster();

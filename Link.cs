@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.7.3")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.8.0")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -25,7 +25,7 @@ public sealed partial class Link : BaseUnityPlugin {
         public float viewExpires,meanPing,jitter,warningUntil;
         public ulong id;public uint sceneRevision,clearFrame;public int clearFlight;
         public string name;
-        public long key,challenge,lastHole;
+        public bool admin;public long nonce,login,key,challenge,lastHole;
         public float seen,nextHello,nextChat,nextSpawn,nextSync,window,lastPointer,nextRelease;
         public int repairAttempts;public float nextObjects,nextRepair;public bool objectList;
         public Build build,upload;
@@ -249,7 +249,7 @@ public sealed partial class Link : BaseUnityPlugin {
         PublishRights(p);
         if(!p.edit){p.usingBody=null;Release(p);}
         if(!p.spawn)p.build=null;
-        if(p.ready)Send(p,Op.Permissions,w=>{w.Write(p.edit);w.Write(p.spawn);w.Write(p.delete);w.Write(p.clear);w.Write(p.spectating);w.Write(saveLimit);});
+        if(p.ready)Send(p,Op.Permissions,w=>{w.Write(p.edit);w.Write(p.spawn);w.Write(p.delete);w.Write(p.clear);w.Write(p.spectating);w.Write(saveLimit);w.Write(p.admin);});
     }
     void All(Op op,Action<BinaryWriter> payload=null,bool fast=false){
         foreach(var p in peers)if(p.ready)Send(p,op,payload,fast);
@@ -334,7 +334,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.7.3 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.8.0 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             if(Guest && peers[0].ready){Controls();SendView(peers[0]);}
@@ -376,10 +376,11 @@ public sealed partial class Link : BaseUnityPlugin {
         if(host && op==Op.Hello){
             if(Now<p.nextGreeting)return;p.nextGreeting=Now+1;
             long c=r.ReadInt64();string version=Wire.Str(r,40);string map=Wire.Str(r,200);string remoteCatalog=Wire.Str(r,64);
-            if(p.ready && p.challenge==c){
+            if(p.ready && p.challenge==c && p.nonce==0){
                 if(p.backlog.Count==0 && Now>=p.nextSync){Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});Sync(p);}
                 return;
             }
+            if(!Admit(p,c,r))return;
             if(version!=GameInfo.Version.ToString() || map!=Match){
                 if(Now<p.nextSync)return;
                 p.nextSync=Now+1;
@@ -398,6 +399,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Send(p,Op.Welcome,w=>{w.Write(c);w.Write(Match);});
             Sync(p);Log(p.name+" в игре");status="Подключено";Trace("host accepted "+Match);return;
         }
+        if(op==Op.Access){AccessReply(p,r);return;}
         if(!host && !p.ready && op==Op.ModMismatch){
             if(r.ReadInt64()==p.challenge){
                 string local;ModCatalog(out local);
@@ -422,10 +424,11 @@ public sealed partial class Link : BaseUnityPlugin {
             case Op.Snapshot:if(!host)ReadSnapshot(p,r);return;
             case Op.SaveReceipt:FinishParcel(p,r.ReadInt64(),r.ReadBoolean());return;
             case Op.SavePart:ReadSave(p,r);return;
+            case Op.Admin:AdminPacket(p,r);return;
             case Op.RoomState:if(!host)ReadRights(r);return;
             case Op.Permissions:
                 if(!host){
-                    p.edit=r.ReadBoolean();p.spawn=r.ReadBoolean();p.delete=r.ReadBoolean();p.clear=r.ReadBoolean();p.spectating=r.ReadBoolean();p.maxBytes=Mathf.Clamp(r.ReadInt32(),1,Wire.MaxBuildBytes);
+                    p.edit=r.ReadBoolean();p.spawn=r.ReadBoolean();p.delete=r.ReadBoolean();p.clear=r.ReadBoolean();p.spectating=r.ReadBoolean();p.maxBytes=Mathf.Clamp(r.ReadInt32(),1,Wire.MaxBuildBytes);p.admin=r.ReadBoolean();
                     if(!p.edit){drag=false;turnInput=0;}
                 }
                 return;

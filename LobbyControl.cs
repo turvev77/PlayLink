@@ -29,18 +29,6 @@ public sealed partial class Link {
         servers=job.Status==TaskStatus.RanToCompletion && job.Result!=null?job.Result:new Lobby[0];
         if(tab==5 && open){listPage=0;BuildPage();}
     }
-    void ServerPage(){
-        if(browsing!=null){Choice("searching…",null);BackRow();return;}
-        foreach(var lobby in servers.Skip(listPage*5).Take(5)){
-            var id=lobby.Id.Value;
-            Choice(Wire.Clean(lobby.Owner.Name,16)+" · "+Wire.Clean(lobby.GetData("title"),16)+" · "+lobby.MemberCount+"/8",
-                ()=>{JoinRoom(id);BuildPage();});
-        }
-        if(servers.Length==0)Choice("no games found",null);
-        if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
-        if((listPage+1)*5<servers.Length)Choice("next",()=>{listPage++;BuildPage();});
-        Choice("refresh",Browse);BackRow();
-    }
     void StartRoom(bool visible){
         discoverable=visible;
         if(inPause){CreateRoom();BuildPage();}
@@ -116,12 +104,15 @@ public sealed partial class Link {
         if(owner.Id.Value==0 || !scene || loading!=null || startingScene)return;
         if(owner.Id.Value==SteamClient.SteamId.Value){
             if(host)return;
-            if(!Guest || !completeScene){
+            if(Guest && lobby.GetData("locked")=="1" && roomKey==null){Stop();return;}
+            if(!Guest || !completeScene || incoming!=null || peers[0].snapshot!=null){
                 var successor=lobby.Members.FirstOrDefault(x=>x.Id.Value!=SteamClient.SteamId.Value && lobby.GetMemberData(x,"ppgo-ready")=="1");
                 if(successor.Id.Value!=0){lobby.Owner=successor;return;}
-                Stop();return;
+                if(!Guest || !completeScene){Stop();return;}
+                incoming=null;EndSnapshot(peers[0],false);
             }
             LoadBans(lobby.GetData("blocked"));PromoteReplica();
+            clockNext=0;lastWeather=null;PublishRoster();
             lobby.SetData("owner",SteamClient.SteamId.Value.ToString());
             SteamFriends.SetRichPresence("connect","+connect_lobby "+lobby.Id.Value);
             Log("Теперь вы хост");Trace("promoted objects="+world.Count);
@@ -146,7 +137,7 @@ public sealed partial class Link {
         Log("Восстановление соединения…");return true;
     }
     void ResetTransport(Peer p){
-        p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
+        p.nonce=0;p.retries++;p.ready=false;p.challenge=Token();p.key=0;p.seen=Now;
         p.backlog.Clear();p.upload=null;p.nextHello=0;p.congested=false;
         drag=usingKey=false;turnInput=0;
         EndSnapshot(p,false);p.waitingToken=0;p.returnPeer=null;p.outgoing=p.partialSave=null;p.batch.SetLength(0);p.nextSync=p.loadingUntil=p.resume=p.retryAt=0;

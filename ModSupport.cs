@@ -49,7 +49,7 @@ public sealed partial class Link {
     }
     void SendGreeting(Peer p){
         string label;var catalog=ModCatalog(out label);
-        Send(p,Op.Hello,w=>{w.Write(p.challenge);w.Write(GameInfo.Version.ToString());w.Write(Match);w.Write(catalog);});
+        Send(p,Op.Hello,w=>{w.Write(p.challenge);w.Write(GameInfo.Version.ToString());w.Write(Match);w.Write(catalog);w.Write(p.nonce);if(p.nonce!=0 && roomKey!=null)w.Write(Proof(roomKey,p.nonce,p.challenge,Steamworks.SteamClient.SteamId.Value));});
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameObject,object> initialisedMods=
         new System.Runtime.CompilerServices.ConditionalWeakTable<GameObject,object>();

@@ -49,6 +49,7 @@ public sealed partial class Link {
     }
     void ManagePlayer(Peer p){
         PlayerRow(p,null);
+        if(p.ready)Choice("admin: "+(p.admin?"on":"off"),()=>{p.admin=!p.admin;Permissions(p);PublishRoster();BuildPage();});
         Choice("spectator: "+(p.spectating?"on":"off"),()=>ToggleSpectator(p));
         if(!p.spectating){
             Choice("edit: "+(p.edit?"on":"off"),()=>{p.edit=!p.edit;Permissions(p);BuildPage();});

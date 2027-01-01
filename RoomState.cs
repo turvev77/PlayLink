@@ -10,11 +10,11 @@ public sealed partial class Link {
         public Rights(Peer p){
             bool s=p.spectating;
             mask=(byte)(((s?p.savedEdit:p.edit)?1:0)|((s?p.savedSpawn:p.spawn)?2:0)|
-                ((s?p.savedDelete:p.delete)?4:0)|((s?p.savedClear:p.clear)?8:0)|(s?16:0));
+                ((s?p.savedDelete:p.delete)?4:0)|((s?p.savedClear:p.clear)?8:0)|(s?16:0)|(p.admin?32:0));
             limit=p.limit;
         }
         public void Apply(Peer p){
-            p.spectating=(mask&16)!=0;p.limit=limit;
+            p.admin=(mask&32)!=0;p.spectating=(mask&16)!=0;p.limit=limit;
             p.savedEdit=(mask&1)!=0;p.savedSpawn=(mask&2)!=0;
             p.savedDelete=(mask&4)!=0;p.savedClear=(mask&8)!=0;
             p.edit=!p.spectating && p.savedEdit;p.spawn=!p.spectating && p.savedSpawn;
@@ -49,7 +49,7 @@ public sealed partial class Link {
         var updated=new Dictionary<ulong,Rights>();
         for(int i=0;i<n;i++){
             ulong id=r.ReadUInt64();var v=new Rights{mask=r.ReadByte(),limit=r.ReadUInt16()};
-            if(id==0 || updated.ContainsKey(id) || v.mask>31 || v.limit<1 || v.limit>Wire.MaxObjects)return;
+            if(id==0 || updated.ContainsKey(id) || v.mask>63 || v.limit<1 || v.limit>Wire.MaxObjects)return;
             updated.Add(id,v);
         }
         rights.Clear();foreach(var entry in updated)rights.Add(entry.Key,entry.Value);

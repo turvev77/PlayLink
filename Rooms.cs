@@ -43,7 +43,7 @@ public sealed partial class Link {
                 room.Value.Leave();
             }catch(Exception e){Logger.LogWarning(e.Message);}
         }
-        room=null;completeScene=false;inbox=null;rights.Clear();saveLimit=Wire.MaxBuildBytes;inheritedRoom=false;privateScene.Clear();excluded.Clear();kicked.Clear();startingScene=false;wanted=0;poll=0;
+        password="";roomKey=null;entering=false;admins.Clear();room=null;completeScene=false;inbox=null;rights.Clear();saveLimit=Wire.MaxBuildBytes;inheritedRoom=false;privateScene.Clear();excluded.Clear();kicked.Clear();startingScene=false;wanted=0;poll=0;
     }
     void RoomFailure(string message){
         status=message;
@@ -53,7 +53,7 @@ public sealed partial class Link {
         if(Active||request!=null||room.HasValue)return;
         if(!SteamClient.IsValid || !SteamClient.IsLoggedOn){RoomFailure("Steam недоступен");return;}
         requestDeadline=Now+25;creating=true;status="Создаём комнату Steam…";Trace("create lobby");
-        request=SteamMatchmaking.CreateLobbyAsync(Capacity);
+        request=SteamMatchmaking.CreateLobbyAsync(seats);
     }
     void JoinRoom(ulong id){
         if(id==0 || Active || request!=null || room.HasValue)return;
@@ -90,7 +90,8 @@ public sealed partial class Link {
             }
             room=done.Result;var l=room.Value;
             if(creating){
-                if(!Global.main || !LoadedMap || !(discoverable?l.SetPublic():l.SetFriendsOnly()) || !l.SetData("access",discoverable?"public":"friends") || !l.SetData("title",Wire.Clean(LoadedMap.name,48)) || !l.SetData("ppgo",Wire.LobbyVersion) ||
+                roomKey=KeyFor(password,l.Id.Value);password="";
+                if(!Global.main || !LoadedMap || !l.SetData("locked",roomKey==null?"0":"1") || !l.SetData("name",roomTitle.Length==0?Wire.Clean(SteamClient.Name,36):roomTitle) || !l.SetData("about",description.Length==0?" ":description) || !l.SetData("seats",seats.ToString()) || !(discoverable?l.SetPublic():l.SetFriendsOnly()) || !l.SetData("access",discoverable?"public":"friends") || !l.SetData("title",Wire.Clean(LoadedMap.name,48)) || !l.SetData("ppgo",Wire.LobbyVersion) ||
                     !PublishMods(l) || !l.SetData("map",MapKey(LoadedMap)) || !l.SetData("owner",SteamClient.SteamId.Value.ToString())){
                     LeaveRoom();RoomFailure("Ошибка настройки комнаты");return;
                 }
@@ -101,17 +102,15 @@ public sealed partial class Link {
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 discoverable=l.GetData("access")=="public";
                 if((!discoverable && !l.Owner.IsFriend) || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.7.3");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.8.0");LeaveRoom();return;
                 }
                 LoadBans(l.GetData("blocked"));
                 if(!CanJoin(SteamClient.SteamId.Value)){LeaveRoom();RoomFailure("Доступ к комнате закрыт");return;}
                 if(!CheckMods(l)){LeaveRoom();tab=0;return;}
-                Trace("joined lobby");tab=0;
-                if(!Global.main){
-                    startingScene=true;loadStart=Now;status="Загрузка карты…";
-                }else{Add(l.Owner);JoinMap(FindMap(l.GetData("map")));}
+                Trace("joined lobby");tab=0;BeginJoin(l);
             }
         }
+        if(entering){if(!DialogBox.IsAnyDialogboxOpen && Now>requestDeadline)LeaveRoom();return;}
         if(!room.HasValue)return;
         var lobby=room.Value;
         if(startingScene){
@@ -135,7 +134,7 @@ public sealed partial class Link {
             if(target)JoinMap(target);
         }
         if(host){
-            var members=lobby.Members.ToArray();
+            PublishRoster();var members=lobby.Members.ToArray();
             foreach(var f in members)if(f.Id.Value!=SteamClient.SteamId.Value && (discoverable || f.IsFriend || inheritedRoom) && CanJoin(f.Id.Value) && !peers.Any(p=>p.id==f.Id.Value))Add(f);
             foreach(var p in peers.ToArray())if(!members.Any(x=>x.Id.Value==p.id))Remove(p,"Игрок вышел из комнаты",false);
         }
