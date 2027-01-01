@@ -12,7 +12,7 @@ public sealed partial class Link {
         Color32 c=__0;self.bloodColors[__instance]=c.r|(c.g<<8)|(c.b<<16)|(c.a<<24);
     }
     static void BeforeReturn(ObjectPoolBehaviour __instance,GameObject __0){
-        if(self && self.host && __0 && self.flying.Count!=0 && __0.GetComponent<ArchelixCasterBoltBehaviour>())self.EndFlight(__0);
+        if(self && self.host && __0 && self.flying.Count!=0)self.EndFlight(__0);
         if(!self || !self.host || !__0 || !(__instance is BulletTracerPool))return;
         var line=__0.GetComponent<LineRenderer>();
         if(!line || !self.traces.Remove(line) || line.positionCount<2)return;
@@ -72,7 +72,7 @@ public sealed partial class Link {
         Resize(obj.transform,record.size);
         foreach(var script in obj.GetComponentsInChildren<MonoBehaviour>(true)){
             if(!script)continue;
-            if(script is RandomForceAtStart || script is FireballBehaviour || script is GorseProjectileBehaviour ||
+            if(script is RandomForceAtStart || script is RandomSpawnedSize || script is FireballBehaviour || script is GorseProjectileBehaviour ||
                 script is ProjectileBehaviour || script is OnlyExplosionBehaviour || script is ExplosiveBehaviour ||
                 script is JavelinMissileBehaviour || script is InstantiateObjectBehaviour || script is DoAtTimeOnce ||
                 script is PointToVelocityBehaviour || script is DeleteAfterTime)script.enabled=false;

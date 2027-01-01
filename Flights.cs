@@ -12,7 +12,7 @@ public sealed partial class Link {
         public GameObject go;
         public int kind;
         public Vector2 pos;
-        public float angle,until;
+        public float angle,until,arrived,duration;public Vector2 from;
         public uint stamp;
     }
     readonly Dictionary<int,Flight> flying=new Dictionary<int,Flight>();
@@ -24,6 +24,7 @@ public sealed partial class Link {
     void StartFlight(GameObject prefab,GameObject go){
         int kind=Array.IndexOf(flights,prefab.name);
         if(kind<0 || flying.Count>=128 || peers.Count==0)return;
+        EndFlight(go);
         var f=new Flight{go=go,kind=kind,until=Now+30};
         flying[++flightSerial]=f;
         uint seq=++flightTick;
@@ -41,7 +42,7 @@ public sealed partial class Link {
                 if(!f.go || !f.go.activeInHierarchy || f.until<Now){
                     flying.Remove(pair.Key);
                     uint seq=++flightTick;
-                    All(Op.Flight,x=>{x.Write(pair.Key);x.Write(seq);x.Write((byte)255);});continue;
+                    All(Op.Flight,x=>{if(f.go)WriteFlight(x,pair.Key,f,seq);x.Write(pair.Key);x.Write(seq);x.Write((byte)255);});continue;
                 }
                 WriteFlight(w,pair.Key,f,++flightTick);
                 if(stream.Length>=1000){var packet=stream.ToArray();All(Op.Flight,x=>x.Write(packet),true);stream.SetLength(0);}
@@ -78,6 +79,7 @@ public sealed partial class Link {
                 }
                 if(!flightAssets[kind])continue;
                 var copy=Instantiate(flightAssets[kind],pos,Quaternion.Euler(0,0,angle));
+                foreach(var rb in copy.GetComponentsInChildren<Rigidbody2D>(true))rb.simulated=false;
                 foreach(var c in copy.GetComponentsInChildren<Collider2D>(true))c.enabled=false;
                 foreach(var c in copy.GetComponentsInChildren<MonoBehaviour>(true))if(c && !(c is ActivateIfFancyEffects || c is AudioSourceTimeScaleBehaviour))c.enabled=false;
                 copy.SetActive(true);
@@ -85,7 +87,9 @@ public sealed partial class Link {
                 flying[id]=f=new Flight{go=copy,kind=kind};
             }
             if(!Wire.Newer(f.stamp,seq))continue;
-            f.stamp=seq;f.pos=pos;f.angle=angle;f.until=Now+.8f;
+            f.from=f.go?f.go.transform.position:(Vector3)pos;
+            f.duration=f.stamp==0?0:Mathf.Clamp(Now-f.arrived,.012f,.06f);
+            f.arrived=Now;f.stamp=seq;f.pos=pos;f.angle=angle;f.until=Now+.8f;
         }
     }
     void MoveFlights(){
@@ -94,7 +98,7 @@ public sealed partial class Link {
             var f=pair.Value;
             if(!f.go || Now>f.until){if(f.go)Destroy(f.go);flying.Remove(pair.Key);continue;}
             var t=f.go.transform;
-            t.SetPositionAndRotation(Vector2.Lerp(t.position,f.pos,1-Mathf.Exp(-85*Time.unscaledDeltaTime)),Quaternion.Euler(0,0,f.angle));
+            t.SetPositionAndRotation(Vector2.Lerp(f.from,f.pos,f.duration==0?1:(Now-f.arrived)/f.duration),Quaternion.Euler(0,0,f.angle));
         }
     }
 }

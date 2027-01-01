@@ -18,6 +18,7 @@ public sealed partial class Link {
         public byte[] particleCycle;
         public System.Collections.Generic.Dictionary<string,AudioClip> clipsByName;
         public AudioSource[] sounds;
+        public Light[] lamps;
         public CosmeticRotationBehaviour[] wheels;
         public Animator[] anim;
         public TrivialAnimationBehaviour[] clips;
@@ -38,6 +39,7 @@ public sealed partial class Link {
             e.particles=particles.Length<=16?particles:particles.Take(16).ToArray();
             e.lastTime=new float[e.particles.Length];
             e.particleCycle=new byte[e.particles.Length];
+            e.lamps=go.GetComponentsInChildren<Light>(true).Take(8).ToArray();
             e.sounds=go.GetComponentsInChildren<AudioSource>(true).Take(16).ToArray();
             e.wheels=go.GetComponentsInChildren<CosmeticRotationBehaviour>(true).Take(8).ToArray();
             e.anim=go.GetComponentsInChildren<Animator>(true).Take(4).ToArray();
@@ -50,7 +52,7 @@ public sealed partial class Link {
             e.legacy=go.GetComponentsInChildren<Animation>(true).Take(4).ToArray();
             e.rotors=e.sprites.Where(x=>x.transform!=go.transform && !x.GetComponent<Rigidbody2D>()).Select(x=>x.transform).Distinct().Take(12).ToArray();
             e.angles=new float[e.rotors.Length];
-            e.simple=e.anim.Length+e.particles.Length+e.clips.Length+e.legacy.Length+e.rotors.Length+e.wheels.Length==0 &&
+            e.simple=e.lamps.Length+e.anim.Length+e.particles.Length+e.clips.Length+e.legacy.Length+e.rotors.Length+e.wheels.Length==0 &&
                 !e.jet && e.sprites.Length<=1 && !e.sounds.Any(x=>x && x.loop);
             return e;
         }
@@ -128,6 +130,7 @@ public sealed partial class Link {
                     if(state!=null){w.Write(Safe(state.normalizedTime,100000));w.Write(Safe(state.speed,100));}
                 }
                 foreach(var t in e.rotors)w.Write(t?t.localEulerAngles.z:0);
+                WriteVisualTail(w,e);
                 bool same=Wire.SameBytes(e.previous,ms.GetBuffer(),0,(int)ms.Length);
                 if(target==null && same && e.repeat>Now)continue;
                 var packet=same?e.previous:ms.ToArray();
@@ -267,6 +270,7 @@ public sealed partial class Link {
             state.speed=speed;state.normalizedTime=time;
         }
         for(int i=0;i<e.angles.Length;i++)e.angles[i]=Wire.Number(r,361);
+        if(r.BaseStream.Position<r.BaseStream.Length)ReadVisualTail(r,item,e);
     }
     void RefreshAnimations(){
         foreach(var item in world.Values){

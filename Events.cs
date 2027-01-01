@@ -197,7 +197,8 @@ public sealed partial class Link {
     void LocalSound(Item item,int slot,string name,float gain,float volume,float pitch){
         var sound=SoundClip(item,name);if(!sound)return;
         var sources=item.root.GetComponentsInChildren<AudioSource>(true);
-        if(slot>=sources.Length || !sources[slot].gameObject.activeInHierarchy)return;
+        if(slot>=sources.Length || !sources[slot])return;
+          if(!sources[slot].gameObject.activeInHierarchy){var proxy=item.root.GetComponentInChildren<AudioSource>();if(proxy && proxy.isActiveAndEnabled)proxy.PlayOneShot(sound,Mathf.Clamp(gain*volume,0,3));return;}
         var source=sources[slot];
         if(!source.enabled)source.enabled=true;
         source.volume=Mathf.Clamp01(volume);source.pitch=pitch;source.PlayOneShot(sound,Mathf.Max(0,gain));
