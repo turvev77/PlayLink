@@ -34,16 +34,18 @@ public sealed partial class Link {
 
             var e=new Effects();
             e.jet=go.GetComponentInChildren<JetEngineBehaviour>(true);
-            e.particles=go.GetComponentsInChildren<ParticleSystem>(true).Take(16).ToArray();
+            var particles=go.GetComponentsInChildren<ParticleSystem>(true);
+            e.particles=particles.Length<=16?particles:particles.Take(16).ToArray();
             e.lastTime=new float[e.particles.Length];
             e.particleCycle=new byte[e.particles.Length];
             e.sounds=go.GetComponentsInChildren<AudioSource>(true).Take(16).ToArray();
             e.wheels=go.GetComponentsInChildren<CosmeticRotationBehaviour>(true).Take(8).ToArray();
             e.anim=go.GetComponentsInChildren<Animator>(true).Take(4).ToArray();
-            e.sprites=go.GetComponentsInChildren<SpriteRenderer>(true).Take(24).ToArray();
+            var sprites=go.GetComponentsInChildren<SpriteRenderer>(true);
+            e.sprites=sprites.Length<=24?sprites:sprites.Take(24).ToArray();
             
-            e.extra=go.GetComponentsInChildren<SpriteRenderer>(true).Skip(24).Take(120).ToArray();
-            e.more=go.GetComponentsInChildren<ParticleSystem>(true).Skip(16).Take(48).ToArray();
+            e.extra=sprites.Skip(24).Take(120).ToArray();
+            e.more=particles.Skip(16).Take(48).ToArray();
             e.clips=go.GetComponentsInChildren<TrivialAnimationBehaviour>(true).Take(12).ToArray();
             e.legacy=go.GetComponentsInChildren<Animation>(true).Take(4).ToArray();
             e.rotors=e.sprites.Where(x=>x.transform!=go.transform && !x.GetComponent<Rigidbody2D>()).Select(x=>x.transform).Distinct().Take(12).ToArray();

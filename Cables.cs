@@ -230,6 +230,7 @@ public sealed partial class Link {
     bool wiresDirty;
     void UpdateConnected(){
         if(!wiresDirty)return;
+        if(leadIds.Count!=0)ClearLead();
         wiresDirty=false;wiredItems.Clear();
         foreach(var c in cables.Values)if(c && c.untypedJoint){
             RememberWired(c.untypedJoint.attachedRigidbody);RememberWired(c.untypedJoint.connectedBody);

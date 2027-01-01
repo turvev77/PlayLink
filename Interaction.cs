@@ -44,7 +44,7 @@ public sealed partial class Link {
             recoveredTicks++;
         }
         playbackScale=scale;
-        playback.Accept(sent,Now,period,peers[0].jitter,drag && scene && !scene.Paused);
+        playback.Accept(sent,Now,period,peers[0].jitter,false,peers[0].meanPing);
         foreach(var buf in slots)using(var part=new BinaryReader(new MemoryStream(buf))){
             if(buf.Length<1)throw new InvalidDataException();
             if(buf[0]!=0){Pose(n,part);continue;}

@@ -176,7 +176,7 @@ internal static class Wire {
         float offset,arrival,rendered,variation;
         bool started;
         internal void Reset(){started=false;}
-        internal void Accept(float sent,float now,float interval,float jitter,bool dragging=false){
+        internal void Accept(float sent,float now,float interval,float jitter,bool dragging=false,float ping=0){
             if(!started || now-arrival>.6f || sent<=stamp)variation=0;
             else{
                 float sample=Math.Min(.14f,Math.Abs((now-arrival)-(sent-stamp)));
@@ -184,7 +184,7 @@ internal static class Wire {
             }
             jitter=Math.Max(jitter,variation*1200);
             float target=dragging?Math.Min(.11f,interval*.2f+Math.Min(.055f,jitter*.0004f)):
-                Math.Min(.21f,interval*.72f+Math.Min(.065f,jitter*.0007f));
+                Math.Min(.21f,interval*1.08f+Math.Min(.065f,jitter*.0007f)+Math.Min(.028f,Math.Max(0,ping-45)*.00022f));
             if(!started || now-arrival>.6f || sent-stamp>.6f || sent<stamp){
                 offset=sent-now;delay=target;position=sent-delay;rendered=now;started=true;
             }else{

@@ -21,6 +21,13 @@ class ProtocolTests {
             Check(current>=last && (j==0 || current-last<.008f));last=current;
         }
         clock.Reset();clock.Accept(2,20,.04f,0);Check(clock.Advance(20)<2);var shortDelay=new Wire.Playback();shortDelay.Accept(2,20,.04f,0,true);Check(shortDelay.delay<clock.delay);
+        var far=new Wire.Playback();far.Accept(2,20,.04f,0,false,210);Check(far.delay>clock.delay);
+        float prev=far.Advance(20);
+        for(int i=1;i<=200;i++){
+            float now=20+i*.04f+(i%3==0?.027f:0);
+            far.Accept(2+i*.04f,now,.04f,40,false,180);
+            float at=far.Advance(now);Check(at>=prev && far.delay<=.21f);prev=at;
+        }
         foreach(var edit in new[]{Op.Spawn,Op.Clear,Op.Blueprint,Op.Action,Op.Sync,Op.Inventory,Op.Cable,Op.Clock,Op.Cursor}){
             Check(Wire.SceneCommand(edit));
             Check(Wire.ObsoleteAfterClear(edit,false));

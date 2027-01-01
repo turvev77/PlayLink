@@ -90,13 +90,14 @@ public sealed partial class Link {
             b.trail.Add(last);
         }
         var path=b.trail;
+        if(next.at-last.at>playback.period*3 && last.speed==Vector2.zero){path.count=0;last.at=next.at-playback.period;path.Add(last);}
         path.Add(next);
         if(playback.position>last.at && playback.position-last.at<.5f){
             // Preserve the last displayed position if a late packet replaces extrapolation.
             Vector2 point;float angle;
             Evaluate(b,b.joints!=null && b.joints.Length>0?Mathf.Min(playback.position,next.at):playback.position,out point,out angle);
             var tr=b.rb.transform;
-            path.correction=Vector2.ClampMagnitude((Vector2)tr.position-point,1.5f);
+            path.correction=Vector2.ClampMagnitude((Vector2)tr.position-b.displayLead-point,1.5f);
             path.rotation=Mathf.Clamp(Mathf.DeltaAngle(angle,tr.eulerAngles.z),-45,45);
             path.correctAt=playback.position;
         }
@@ -142,17 +143,19 @@ public sealed partial class Link {
         }
         point=a.point;angle=a.angle;
     }
-    void Predict(Part b,float time,bool connected){
+    void Predict(Part b,float time,bool connected,Vector2 offset){
+        b.displayLead=offset;
         if(connected)time=Mathf.Min(time,b.latest.at);
         var path=b.trail;
         if(path==null){
             var tr=b.rb.transform;
-            if(((Vector2)tr.position-b.pos).sqrMagnitude>.000001f || Mathf.Abs(Mathf.DeltaAngle(tr.eulerAngles.z,b.angle))>.01f)SetPose(b,b.pos,b.angle);
+            if(((Vector2)tr.position-(b.pos+offset)).sqrMagnitude>.000001f || Mathf.Abs(Mathf.DeltaAngle(tr.eulerAngles.z,b.angle))>.01f)SetPose(b,b.pos+offset,b.angle);
             return;
         }
         Vector2 point;float angle;Evaluate(b,time,out point,out angle);
         float weight=1-Mathf.SmoothStep(0,1,(time-path.correctAt)/.065f);
-        SetPose(b,point+path.correction*weight,angle+path.rotation*weight);
+        if(connected){weight=0;SetPose(b,point+offset,angle);}
+        else SetPose(b,point+path.correction*weight+offset,angle+path.rotation*weight);
         if(time>=b.latest.at && weight==0 && b.latest.speed==Vector2.zero && b.latest.spin==0)b.trail=null;
     }
 }

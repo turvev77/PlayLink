@@ -11,7 +11,7 @@ public sealed partial class Link {
         public BloodContainer tank;public Joint2D[] joints;
         public bool contact,wasMoving;public float networkCharge;public bool networkFire;
         public RigidbodyType2D originalType;
-        public bool userFrozen;
+        public bool userFrozen;public Vector2 displayLead;
         public Vector2 lastVelocity;public float lastSpin;
         public byte[] marks;
         public bool marksDirty;
@@ -115,7 +115,7 @@ public sealed partial class Link {
         foreach(var peer in peers){
             peer.upload=null;peer.inventory=null;peer.repairAttempts=peer.wireChecks=peer.missingChecks=0;
         }
-        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();playback.Reset();lastApplied=0;turnInput=0;tracked.Clear();wiredItems.Clear();motionLoad=0;drag=false;ClearCables();
+        usingKey=false;incoming=null;nextBlueprint=0;pendingFrames.Clear();repair.Clear();playback.Reset();lastApplied=0;turnInput=0;tracked.Clear();wiredItems.Clear();motionLoad=0;ClearLead();drag=false;ClearCables();
     }
     // Defer replica creation until the last reliable description arrives.
     sealed class SpawnRecord {
@@ -354,10 +354,18 @@ public sealed partial class Link {
         FinishChatFrame();WeatherTick();if(pendingMachines.Count>0)StartMachines();
         if(startingWires.Count!=0)startingWires.RemoveWhere(c=>!c || c.lineRenderer);
         if(Guest){
-            UpdateConnected();float time=playback.Advance(Now);
-            foreach(var item in world.Values)foreach(var b in item.parts)if(b.rb && b.stamp!=0 && b.latest.at!=0){
-                RestoreEnergy(b);
-                Predict(b,time,item.parts.Length>1 || wiredItems.Contains(item.id));
+            UpdateConnected();UpdateLead();float time=playback.Advance(Now);
+            int tick=Time.frameCount;
+            foreach(var item in world.Values){
+                bool connected=item.parts.Length>1 || wiredItems.Contains(item.id);
+                bool leading=leadIds.Count!=0 && leadIds.Contains(item.id);
+                bool stagger=world.Count>=500 && !connected && !leading && ((tick+item.id)&3)!=0;
+                foreach(var b in item.parts){
+                    if(b.stamp==0 || b.latest.at==0 || !b.rb)continue;
+                    if(stagger && b.trail==null && b.displayLead==Vector2.zero && !b.networkFire && !b.limb && b.networkCharge==0)continue;
+                    RestoreEnergy(b);
+                    Predict(b,time,connected,leading?lead:Vector2.zero);
+                }
             }
             RefreshAnimations();MoveFlights();ApplyStreams();CheckVisualMute();
         }else if(host && scene)MoveGrabs();
@@ -393,6 +401,7 @@ public sealed partial class Link {
         BodyAddress addr=default(BodyAddress);
         bool direct=(a==Act.Grab || (!drag && (a==Act.Hold || a==Act.Freeze))) &&
             hover && hover.rigidbody && addresses.TryGetValue(hover.rigidbody,out addr);
+        if(a==Act.Grab && direct)BeginLead(addr.id,pos);
         Send(p,Op.Action,w=>{
             w.Write((byte)a);WritePos(w,pos);
             if(direct){w.Write(addr.id);w.Write(0f);w.Write((byte)addr.slot);}
