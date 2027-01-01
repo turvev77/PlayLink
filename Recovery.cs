@@ -26,15 +26,15 @@ public sealed partial class Link {
         return Enumerable.Range(1,3).Select(i=>Path.Combine(folder,key+"-"+i+".ppgo")).OrderByDescending(BackupStamp).ToArray();
     }
     void BackupPage(){
-        Choice("autosave: "+(autoMinutes==0?"off":autoMinutes+" min"),()=>{
+        Choice(T("autosave: ")+(autoMinutes==0?T("off"):autoMinutes+" min"),()=>{
             autoMinutes=autoMinutes==5?10:autoMinutes==10?0:autoMinutes==0?3:5;
             nextBackup=0;PlayerPrefs.SetInt("PPGO.Autosave",autoMinutes);BuildPage();
         });
-        Choice("save now",()=>{Backup(true);BuildPage();});
+        Choice(T("save now"),()=>{Backup(true);BuildPage();});
         try{
             foreach(var name in BackupNames().Where(File.Exists)){
                 string path=name;
-                Choice("restore "+new DateTime(BackupStamp(path),DateTimeKind.Utc).ToLocalTime().ToString("dd MMM HH:mm:ss"),()=>RestoreBackup(path));
+                Choice(T("restore ")+new DateTime(BackupStamp(path),DateTimeKind.Utc).ToLocalTime().ToString("dd MMM HH:mm:ss"),()=>RestoreBackup(path));
             }
         }catch(IOException){Log("Нет доступа к автосохранениям");}
         BackRow();

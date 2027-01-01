@@ -66,7 +66,7 @@ public sealed partial class Link {
                 stream.Position+=length;
             }
         }
-        p.needsSnapshot=false;completeScene=true;
+        p.needsSnapshot=false;completeScene=true;completedUntil=Now+.65f;
         if(room.HasValue)room.Value.SetMemberData("ppgo-ready","1");
     }
     static void EndSnapshot(Peer p,bool retry){

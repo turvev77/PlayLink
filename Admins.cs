@@ -33,12 +33,12 @@ public sealed partial class Link {
         if(open && tab==14)BuildPage();
     }
     void AdminPage(){
-        if(admins.Count==0)Choice("no players",null);
+        if(admins.Count==0)Choice(T("no players"),null);
         foreach(var entry in admins){
             var id=entry.Key;var name=entry.Value;
             Action<byte> send=action=>{if(Guest && peers[0].admin)Send(peers[0],Op.Admin,w=>{w.Write(id);w.Write(action);});};
-            Choice(name,()=>DialogBoxManager.Dialog(name,new DialogButton("cancel",true),
-                new DialogButton("toggle spectator",true,()=>send(2)),new DialogButton("kick",true,()=>send(0)),new DialogButton("ban",true,()=>send(1))));
+            Choice(name,()=>DialogBoxManager.Dialog(name,new DialogButton(T("cancel"),true),
+                new DialogButton(T("toggle spectator"),true,()=>send(2)),new DialogButton(T("kick"),true,()=>send(0)),new DialogButton(T("ban"),true,()=>send(1))));
         }
         BackRow();
     }

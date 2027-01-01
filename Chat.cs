@@ -63,7 +63,7 @@ public sealed partial class Link {
         if(typing){
             if(historyOffset>0)historyOffset++;
             DrawHistory();
-        }else{
+        }else if(!hideOverlay){
             string markup="<noparse>"+line+"</noparse>";
             NotificationControllerBehaviour.Show(markup);
             StartCoroutine(KeepCase(markup));

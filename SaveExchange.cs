@@ -16,20 +16,21 @@ public sealed partial class Link {
     Parcel inbox;
     string inboxFrom;
     void SavePage(){
-        if(host)Choice("world backups",()=>Go(15));
-        if(host)Choice("change map",()=>{mapPage=0;Go(11);});
-        Choice("diagnostics",Diagnostics);
-        if(host)Choice("save limit: "+(saveLimit/1024)+" KiB",ChangeSaveLimit);
-        Choice("share selection",ShareSelection);
-        if(offered!=null)Choice("copy shared build",AcceptSelection);
+        Choice(T("interface"),()=>Go(16));
+        if(host)Choice(T("world backups"),()=>Go(15));
+        if(host)Choice(T("change map"),()=>{mapPage=0;Go(11);});
+        Choice(T("diagnostics"),Diagnostics);
+        if(host)Choice(T("save limit: ")+(saveLimit/1024)+" KiB",ChangeSaveLimit);
+        Choice(T("share selection"),ShareSelection);
+        if(offered!=null)Choice(T("copy shared build"),AcceptSelection);
         var catalog=CatalogBehaviour.Main;
         if(inbox!=null){
-            Choice("from "+Wire.Clean(inboxFrom,18),null);
-            Choice("save "+inbox.title,AcceptParcel);
-            Choice("decline",()=>{inbox=null;BuildPage();});
+            Choice(T("from ")+Wire.Clean(inboxFrom,18),null);
+            Choice(T("save ")+inbox.title,AcceptParcel);
+            Choice(T("decline"),()=>{inbox=null;BuildPage();});
         }
         if(catalog && catalog.SelectedContraption!=null && catalog.SelectedContraptionMetaData!=null){
-            Choice("send "+Wire.Clean(catalog.SelectedContraptionMetaData.Name,26),()=>Go(10));
+            Choice(T("send ")+Wire.Clean(catalog.SelectedContraptionMetaData.Name,26),()=>Go(10));
         }
         BackRow();
     }
@@ -132,8 +133,8 @@ public sealed partial class Link {
     }
     void AcceptParcel(){
         var file=inbox;if(file==null || DialogBox.IsAnyDialogboxOpen)return;
-        DialogBoxManager.Dialog("Save a local copy with objects and connections?",new DialogButton("cancel",true),
-            new DialogButton("save",true,()=>{
+        DialogBoxManager.Dialog(T("Save a local copy with objects and connections?"),new DialogButton(T("cancel"),true),
+            new DialogButton(T("save"),true,()=>{
                 if(file!=inbox || !Active || !scene)return;
                 try{var meta=ImportParcel(file);inbox=null;Log("Сохранено · "+meta.Name);CloseNetwork();}
                 catch(Exception e){Logger.LogWarning(e);Log("Ошибка импорта · "+Wire.Clean(e.Message,80));}

@@ -8,7 +8,7 @@ using BepInEx;
 using HarmonyLib;
 
 namespace PPGO {
-[BepInPlugin("ppgo.ppg.coop","PPGO","0.9.2")]
+[BepInPlugin("ppgo.ppg.coop","PPGO","0.9.5")]
 public sealed partial class Link : BaseUnityPlugin {
     class Peer {
         public MemoryStream collect;public long snapshotToken,sendSnapshot;public byte[] snapshot;public bool[] blocks;public bool needsSnapshot;public int progress;
@@ -53,7 +53,7 @@ public sealed partial class Link : BaseUnityPlugin {
     float Now { get {return Time.realtimeSinceStartup;} }
     static long Token(){return BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0)|1L;}
     string Match { get {return GameInfo.Version+"@"+MapKey(LoadedMap);} }
-    void Awake(){
+    void Awake(){LoadInterface();
         autoMinutes=Mathf.Clamp(PlayerPrefs.GetInt("PPGO.Autosave",5),0,10);
         self=this;
         hooks=new Harmony("ppgo.ppg.coop");
@@ -97,7 +97,7 @@ public sealed partial class Link : BaseUnityPlugin {
         }
         return false;
     }
-    void OnDestroy(){if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);if(pointerIcon)Destroy(pointerIcon);if(messageTick)Destroy(messageTick);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
+    void OnDestroy(){ClearFaces();if(continuous)continuous.OnContinuousUpdate.RemoveListener(HeldUpdate);if(pointerIcon)Destroy(pointerIcon);if(messageTick)Destroy(messageTick);SteamFriends.OnGameRichPresenceJoinRequested-=RichJoin;SteamFriends.OnGameLobbyJoinRequested-=JoinRequested;if(!quitting)Stop();if(hooks!=null)hooks.UnpatchSelf();self=null;}
     bool quitting;
     static bool SteamDestroy(SteamworksInitialiser __instance){
         if(!self || self.quitting)return true;
@@ -341,7 +341,7 @@ public sealed partial class Link : BaseUnityPlugin {
                 if(!host && (p.ready || p.retries>0) && Now>=p.loadingUntil && Now-p.seen>12 && RetryPeer(p))continue;
                 if(Now>=p.loadingUntil && Now-p.seen>(p.ready?40:p.retries>0?25:120)){
                     Trace("timeout tx="+p.sent+" rx="+p.received+" relay="+SteamNetworkingUtils.Status);
-                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.9.2 на обоих ПК.":"Потеря связи с "+p.name);
+                    Remove(p,p.received==0?"Нет ответа Steam. Проверьте выбор друга и PPGO 0.9.5 на обоих ПК.":"Потеря связи с "+p.name);
                 }
             }
             BackupTick();
@@ -423,7 +423,7 @@ public sealed partial class Link : BaseUnityPlugin {
             Offer(p,Wire.Str(r,128));return;
         }
         if(!host && !pendingMap && !p.ready && op==Op.Welcome && key!=0 && r.ReadInt64()==p.challenge && Wire.Str(r,200)==Match){
-            p.snapshotToken=0;EndSnapshot(p,false);p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log("Хост · "+p.name);Trace("guest ready "+Match);return;
+            p.snapshotToken=0;EndSnapshot(p,false);p.retries=0;p.key=key;p.sceneRevision=0;p.ready=true;p.seen=Now;status="Подключено";Log((russian?"Хост · ":"Host · ")+p.name);Trace("guest ready "+Match);return;
         }
         if(!p.ready || p.key!=key)return;
         if(host && Wire.SceneCommand(op) && r.ReadUInt32()!=p.sceneRevision)return;

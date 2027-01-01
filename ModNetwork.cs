@@ -88,8 +88,8 @@ public sealed partial class Link {
             ulong id=m.workshop;
             Choice(Wire.Clean(m.name,48),id==0?null:(Action)(()=>Application.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id="+id)));
         }
-        if(listPage>0)Choice("previous",()=>{listPage--;BuildPage();});
-        if((listPage+1)*5<conflicts.Count)Choice("next",()=>{listPage++;BuildPage();});
+        if(listPage>0)Choice(T("previous"),()=>{listPage--;BuildPage();});
+        if((listPage+1)*5<conflicts.Count)Choice(T("next"),()=>{listPage++;BuildPage();});
         BackRow();
     }
     public static event Action<ulong,string,byte[]> ModMessage;

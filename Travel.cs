@@ -38,7 +38,7 @@ public sealed partial class Link {
                 System.IO.File.Copy(path,path+".previous",true);
                 System.IO.File.WriteAllText(path,"");
             }
-            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.9.2 "+(host?"host ":"guest ")+message+Environment.NewLine);
+            System.IO.File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" 0.9.5 "+(host?"host ":"guest ")+message+Environment.NewLine);
         }catch(Exception e){logFailed=true;Logger.LogWarning(e.Message);}
     }
     void Offer(Peer p,string id){
@@ -56,16 +56,16 @@ public sealed partial class Link {
     int mapPage;
     void MapPage(){
         if(tab==12 && mapChoice){
-            Choice("unsaved changes will be lost",null);
-            Choice("load "+mapChoice.name,()=>{pendingMap=mapChoice;CloseNetwork();Travel();});
+            Choice(T("unsaved changes will be lost"),null);
+            Choice(T("load ")+mapChoice.name,()=>{pendingMap=mapChoice;CloseNetwork();Travel();});
             BackRow();return;
         }
         var maps=MapRegistry.GetAllMaps().Where(x=>x && x!=LoadedMap && !string.IsNullOrEmpty(x.UniqueIdentity) && (x.Prefab || x.InstantiateOverride!=null)).OrderBy(x=>x.name).ToArray();
         foreach(var m in maps.Skip(mapPage*5).Take(5)){
             var pick=m;Choice(Wire.Clean(m.name,32),()=>{mapChoice=pick;Go(12);});
         }
-        if(mapPage>0)Choice("previous",()=>{mapPage--;BuildPage();});
-        if(maps.Length>5*(mapPage+1))Choice("next",()=>{mapPage++;BuildPage();});
+        if(mapPage>0)Choice(T("previous"),()=>{mapPage--;BuildPage();});
+        if(maps.Length>5*(mapPage+1))Choice(T("next"),()=>{mapPage++;BuildPage();});
         BackRow();
     }
     void Travel(){

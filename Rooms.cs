@@ -102,7 +102,7 @@ public sealed partial class Link {
                 if(l.GetData("ppgo")!=Wire.LobbyVersion){RoomFailure("Разные версии PPGO. Обновите мод на обоих ПК.");LeaveRoom();return;}
                 discoverable=l.GetData("access")=="public";
                 if((!discoverable && !l.Owner.IsFriend) || l.GetData("owner")!=l.Owner.Id.Value.ToString()){
-                    RoomFailure("Нужен друг с PPGO 0.9.2");LeaveRoom();return;
+                    RoomFailure("Нужен друг с PPGO 0.9.5");LeaveRoom();return;
                 }
                 LoadBans(l.GetData("blocked"));
                 if(!CanJoin(SteamClient.SteamId.Value)){LeaveRoom();RoomFailure("Доступ к комнате закрыт");return;}
